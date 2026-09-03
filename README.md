@@ -10,6 +10,7 @@ Personal net worth and income tracker for a portfolio spread across Indian banks
 
 | Document | What's in it |
 |---|---|
+| [`STARTUP.md`](./docs/STARTUP.md) | Exact commands to run the frontend, database services, migrations, and checks |
 | [`PRODUCT.md`](./docs/PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
 | [`DESIGN.md`](./docs/DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
 | [`FRONTEND_STRUCTURE.md`](./docs/FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
@@ -38,30 +39,58 @@ after the backend exists.
 
 ## Quick start
 
-**Prerequisites:** Node 20+, Python 3.12+, Docker.
+**Prerequisite for the runnable app:** Node `20.19+` or `22.12+`.
 
 ```bash
 git clone https://github.com/samyaroy/FinManager && cd FinManager
 
 # Frontend — runs on fixtures, no backend needed
 cd frontend && npm ci && npm run dev     # http://localhost:5173
+```
+
+Leave `VITE_API_URL` unset. Setting it opts into a real API, which has not been
+implemented yet.
+
+Database development additionally requires Python 3.12+, Docker Compose v2,
+and `make`:
+
+```bash
+# From the repository root, with frontend dependencies already installed
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
 
 # Database
-pip install -r backend/requirements.txt
 make db-up          # Postgres + Redis
 make db-migrate     # alembic upgrade head
 make db-test        # 50 constraint tests on a scratch database
 ```
 
-`make help` lists every task.
+`make help` lists every task. See the complete [local startup
+guide](./docs/STARTUP.md) for prerequisites, first-run setup, shutdown, custom
+database URLs, and the commands that are not available until the API is built.
 
 ---
 
 ## Environment
 
+The implemented database migration layer accepts either the Makefile variable
+`DB_URL` or, when calling Alembic directly, the process variable
+`DATABASE_URL`:
+
 ```bash
-# backend/.env
-DATABASE_URL=postgresql+asyncpg://supermoney:localdev@localhost:5432/supermoney
+make db-migrate DB_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney
+
+cd backend
+DATABASE_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney \
+  alembic upgrade head
+```
+
+The frontend uses fixtures when `VITE_API_URL` is unset. The remaining values
+below are planned configuration for the future API and are not consumed by an
+application process today:
+
+```bash
 REDIS_URL=redis://localhost:6379/0
 JWT_SECRET=                    # openssl rand -hex 32
 PGCRYPTO_KEY=                  # openssl rand -hex 32 — encrypts IFSC, CIF, folio, income
@@ -69,11 +98,12 @@ COINGECKO_DEMO_KEY=            # free tier: 30 req/min, get one
 BASE_CURRENCY=INR
 MARKET_TZ=Asia/Kolkata
 
-# frontend/.env
 VITE_API_URL=http://localhost:8000
 ```
 
-`PGCRYPTO_KEY` is not optional. It encrypts identifiers and income at rest. Lose it and those columns are unrecoverable — back it up somewhere that isn't this repo.
+When the API is implemented, `PGCRYPTO_KEY` will not be optional. It encrypts
+identifiers and income at rest; losing it will make those columns
+unrecoverable, so it must be backed up somewhere outside this repository.
 
 ---
 
@@ -86,9 +116,9 @@ npm run dev          # Vite dev server
 npm run build        # tsc --noEmit && vite build
 npm run gen:api      # regenerate src/api/schema.d.ts from the running API
 npm run check:api    # regenerate and fail on diff — runs in CI
-npm run lint         # eslint + prettier
+npm run lint         # oxlint
 npm run test         # vitest
-npm run test:e2e     # playwright
+npm run test:e2e     # placeholder; Playwright/specs are not installed yet
 ```
 
 ### Backend (`backend/`)
