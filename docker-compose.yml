@@ -10,6 +10,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./backend/db/bootstrap:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U supermoney -d supermoney"]
       interval: 5s
@@ -25,6 +26,31 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    container_name: finmanager-api
+    environment:
+      ENVIRONMENT: local
+      DATABASE_URL: postgresql+psycopg://supermoney_app:localapp@postgres:5432/supermoney
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: local-compose-jwt-secret-change-before-deploying
+      PGCRYPTO_KEY: local-compose-encryption-key-change-before-deploying
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      DEMO_AUTH_BYPASS: "true"
+      SCHEDULER_ENABLED: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
       retries: 10
 
 volumes:

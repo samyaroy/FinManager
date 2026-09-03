@@ -88,10 +88,10 @@ export function AppShell({ mode }: { mode: Mode }) {
             </SheetContent>
           </Sheet>
 
-          <ModeSwitch mode={mode} />
           <TabStrip mode={mode} />
 
           <div className="ml-auto flex items-center gap-2">
+            <ModeSwitch mode={mode} />
             <Button
               variant="outline"
               size="sm"

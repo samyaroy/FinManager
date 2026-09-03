@@ -1,10 +1,10 @@
 # FinManager — developer tasks.
-# The database layer is the only backend piece implemented so far.
+# Database, FastAPI, scheduler, and frontend developer tasks.
 
 DB_URL ?= postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney
 PSQL   ?= psql postgresql://supermoney:localdev@localhost:5432
 
-.PHONY: help db-up db-down db-migrate db-downgrade db-reset db-test db-shell frontend-dev frontend-test
+.PHONY: help db-up db-down db-migrate db-downgrade db-reset db-test db-shell db-app-role backend-dev backend-test seed-demo seed-demo-docker api-up api-down frontend-dev frontend-test
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -36,6 +36,30 @@ db-test:  ## migrate a scratch database and run the 50 constraint tests
 
 db-shell:  ## open a psql session
 	$(PSQL)/supermoney
+
+db-app-role:  ## provision the least-privileged local API role and grants
+	docker compose exec -T postgres psql -U supermoney -d supermoney -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/010_app_role.sql
+
+backend-dev:  ## run FastAPI on :8000
+	cd backend && uvicorn app.main:app --reload --port 8000
+
+backend-test:  ## run backend unit tests
+	cd backend && pytest
+
+seed-demo:  ## seed the migrated database with deterministic demo data
+	cd backend && python -m app.scripts.seed --demo
+
+seed-demo-docker:  ## seed demo data using the API image
+	docker compose run --rm api python -m app.scripts.seed --demo
+
+api-up: db-up  ## build, migrate, and start Postgres, Redis, and FastAPI
+	docker compose build api
+	docker compose run --rm -e DATABASE_URL=postgresql+psycopg://supermoney:localdev@postgres:5432/supermoney api alembic upgrade head
+	$(MAKE) db-app-role
+	docker compose up -d api
+
+api-down:  ## stop the API and infrastructure containers
+	docker compose down
 
 frontend-dev:  ## run the Vite dev server
 	cd frontend && npm run dev

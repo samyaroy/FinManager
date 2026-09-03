@@ -1,0 +1,1 @@
+"""Super Money FastAPI backend."""

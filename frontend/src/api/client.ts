@@ -6,9 +6,8 @@
  * failed and when it last worked rather than showing a bare spinner
  * (DESIGN.md §10).
  *
- * With `VITE_API_URL` unset it serves the fixture dataset instead, which is how
- * the app runs before the FastAPI service exists. Nothing else in the codebase
- * knows the difference.
+ * With `VITE_API_URL` unset it serves the fixture dataset instead. Nothing else
+ * in the codebase knows the difference.
  */
 
 import { FIXTURES } from "./fixtures";
@@ -127,7 +126,40 @@ function fixtureResponse<T>(path: string, options: RequestOptions): Promise<T> {
   const [pathname] = path.split("?");
   return new Promise((resolve, reject) => {
     setTimeout(() => {
-      // Writes are accepted and echoed; the fixture store is read-only.
+      if (options.method === "POST" && pathname === "/v1/accounts") {
+        const input = options.body as {
+          institution: string;
+          nickname: string;
+          branch: string;
+          holder: "first" | "second" | "joint";
+          purpose: string;
+          thresholdMode: "none" | "floor" | "target";
+          threshold: string | null;
+          openingBalance: string;
+          balanceAsOf: string;
+        };
+        const id = globalThis.crypto.randomUUID();
+        const accounts = FIXTURES["/v1/accounts"] as Array<Record<string, unknown>>;
+        accounts.push({
+          id,
+          institution: input.institution,
+          nickname: input.nickname,
+          purpose: input.purpose,
+          branch: input.branch,
+          holder: input.holder === "joint" ? "Joint" : "Single",
+          status: "active",
+          balance: { amount: input.openingBalance, currency: "INR" },
+          thresholdMode: input.thresholdMode === "target" ? "target" : "floor",
+          threshold: input.threshold
+            ? { amount: input.threshold, currency: "INR" }
+            : null,
+          lastUpdated: input.balanceAsOf,
+          categoryKey: "savings",
+        });
+        resolve({ id } as T);
+        return;
+      }
+      // Other writes are accepted and echoed; their fixture collections stay read-only.
       if (options.method && options.method !== "GET") {
         resolve({ ok: true } as T);
         return;

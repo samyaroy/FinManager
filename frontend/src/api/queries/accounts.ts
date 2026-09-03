@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { request } from "../client";
-import { queryKeys } from "../queryKeys";
+import { BALANCE_WRITE_INVALIDATIONS, queryKeys } from "../queryKeys";
 import { parseMoney, parseMoneyOrNull } from "../parse";
-import type { AccountDTO } from "../schema";
+import type { AccountDTO, NewSavingsAccountInput } from "../schema";
 import type { Money } from "@/money/Money";
 import { subtract, zero } from "@/money/Money";
 
@@ -43,6 +44,21 @@ export function useAccounts() {
         };
       });
     },
+  });
+}
+
+export function useCreateSavingsAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewSavingsAccountInput) =>
+      request<{ id: string }>("/v1/accounts", { method: "POST", body: input }),
+    onSuccess: () => {
+      for (const key of BALANCE_WRITE_INVALIDATIONS) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
+      toast.success("Savings account added");
+    },
+    onError: (error: Error) => toast.error(`Could not add account — ${error.message}`),
   });
 }
 
