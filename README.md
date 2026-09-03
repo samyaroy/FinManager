@@ -16,6 +16,7 @@ Personal net worth and income tracker for a portfolio spread across Indian banks
 | [`DATABASE.md`](./DATABASE.md) | Schema design, the constraints that encode business rules, and how they were verified |
 | [`ERD.md`](./ERD.md) | Entity relationship diagrams, generated from the live catalog |
 | [`SPEC.md`](./SPEC.md) | Data model, price providers, income schedules, tax rules, build order |
+| [`CLAUDE.md`](./CLAUDE.md) | Project instructions Claude Code loads automatically — invariants, gotchas, conventions |
 
 Together these are enough to rebuild the app from nothing.
 
