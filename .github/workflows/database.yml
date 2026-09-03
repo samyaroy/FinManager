@@ -1,0 +1,65 @@
+name: database
+
+on:
+  push:
+    paths: ["api/**", ".github/workflows/database.yml"]
+  pull_request:
+    paths: ["api/**", ".github/workflows/database.yml"]
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: supermoney
+          POSTGRES_PASSWORD: localdev
+          POSTGRES_DB: supermoney
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U supermoney"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney
+      PGPASSWORD: localdev
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+
+      - run: pip install -r api/requirements.txt
+
+      - name: Migrate to head
+        working-directory: api
+        run: alembic upgrade head
+
+      - name: Round trip — downgrade to base leaves nothing behind
+        working-directory: api
+        run: |
+          alembic downgrade base
+          left=$(psql "postgresql://supermoney:localdev@localhost:5432/supermoney" -t -A -c \
+            "SELECT count(*) FROM pg_class WHERE relkind IN ('r','p','v') \
+             AND relnamespace='public'::regnamespace AND relname <> 'alembic_version';")
+          if [ "$left" != "0" ]; then echo "downgrade left $left relations behind"; exit 1; fi
+          alembic upgrade head
+
+      - name: Constraint suite — 50 operations that must be refused
+        run: |
+          psql "postgresql://supermoney:localdev@localhost:5432/postgres" -c "CREATE DATABASE supermoney_test OWNER supermoney"
+          cd api && DATABASE_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney_test alembic upgrade head && cd ..
+          psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -v ON_ERROR_STOP=1 -q -f api/db/tests/900_constraints.sql
+          failed=$(psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -t -A -c \
+            "SELECT count(*) FROM _t WHERE NOT pass;")
+          echo "constraint tests failing: $failed"
+          if [ "$failed" != "0" ]; then
+            psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -c "SELECT n, name, got FROM _t WHERE NOT pass ORDER BY n;"
+            exit 1
+          fi
