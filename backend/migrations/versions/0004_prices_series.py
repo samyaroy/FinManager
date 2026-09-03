@@ -1,7 +1,7 @@
 """Partitioned price history, FX, balance and net-worth snapshots, effective-dated config.
 
 Executes db/schema/004_prices_series.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0004
 Revises: 0003

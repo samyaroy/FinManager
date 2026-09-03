@@ -1,7 +1,7 @@
 """Goals, import batches, audit log, row-level security policies and the read views.
 
 Executes db/schema/007_goals_audit_views.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0007
 Revises: 0006
