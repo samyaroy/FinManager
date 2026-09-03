@@ -13,32 +13,46 @@ Personal net worth and income tracker for a portfolio spread across Indian banks
 | [`PRODUCT.md`](./PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
 | [`DESIGN.md`](./DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
 | [`FRONTEND_STRUCTURE.md`](./FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
-| [`SUPER_MONEY_SPEC.md`](./SUPER_MONEY_SPEC.md) | Data model, providers, income schedules, tax rules, build order |
+| [`DATABASE.md`](./DATABASE.md) | Schema design, the constraints that encode business rules, and how they were verified |
+| [`ERD.md`](./ERD.md) | Entity relationship diagrams, generated from the live catalog |
+| [`SPEC.md`](./SPEC.md) | Data model, price providers, income schedules, tax rules, build order |
 
-Together these are enough to rebuild the UI from nothing.
+Together these are enough to rebuild the app from nothing.
+
+---
+
+## What is built
+
+| Layer | State |
+|---|---|
+| **Frontend** | Complete against a fixture layer — every screen in `PRODUCT.md`, 83 tests, builds clean |
+| **Database** | Complete — 7 migrations, 40 tables, 122 CHECK constraints, 50/50 constraint tests |
+| **Backend** | Not started. `api/` holds the database layer only |
+
+The frontend runs standalone today: it reads `src/api/fixtures/`, so you can
+see every screen without a server. Wiring it to a real API is the next step
+after the backend exists.
 
 ---
 
 ## Quick start
 
-**Prerequisites:** Node 20+, Python 3.11+, Docker, `uv` (or pip).
+**Prerequisites:** Node 20+, Python 3.12+, Docker.
 
 ```bash
-git clone <repo> supermoney && cd supermoney
-cp .env.example .env          # then fill in the values below
+git clone https://github.com/samyaroy/FinManager && cd FinManager
 
-docker compose up -d postgres redis
-cd api && uv sync && uv run alembic upgrade head && uv run fastapi dev app/main.py
-cd ../web && npm install && npm run gen:api && npm run dev
+# Frontend — runs on fixtures, no backend needed
+cd frontend && npm ci && npm run dev     # http://localhost:5173
+
+# Database
+pip install -r api/requirements.txt
+make db-up          # Postgres + Redis
+make db-migrate     # alembic upgrade head
+make db-test        # 50 constraint tests on a scratch database
 ```
 
-Frontend on `http://localhost:5173`, API on `http://localhost:8000`, OpenAPI at `/docs`.
-
-**Seed some data** so the UI isn't empty on first run:
-
-```bash
-cd api && uv run python -m app.scripts.seed --demo
-```
+`make help` lists every task.
 
 ---
 
