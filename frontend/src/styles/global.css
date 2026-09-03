@@ -1,0 +1,58 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./tokens.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight text-balance;
+  }
+  /* Numbers align on the decimal wherever digits are shown. DESIGN.md §8.2 */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------- privacy blur ---------- DESIGN.md §6
+   One class on <body>, one data attribute per sensitive value.
+   Layout is unchanged so nothing reflows when it toggles. */
+body[data-blur="on"] [data-blurable] {
+  filter: blur(7px);
+  user-select: none;
+}
+
+/* ---------- live-price pulse ---------- */
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.animate-pulse-soft {
+  animation: pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse-soft {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

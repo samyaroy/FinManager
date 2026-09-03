@@ -1,0 +1,127 @@
+/* Super Money design tokens — see DESIGN.md §3.
+   Colours are OKLCH. Light is the default; `.dark` on <html> swaps them. */
+
+/* ---------- LIGHT ---------- */
+:root {
+  --radius: 0.625rem;
+
+  --background:            oklch(0.9580 0.0051 145.54);  /* #EFF2EF paper */
+  --foreground:            oklch(0.2238 0.0164 168.32);  /* #141E1A ink   */
+  --card:                  oklch(1.0000 0.0000 89.88);
+  --card-foreground:       oklch(0.2238 0.0164 168.32);
+  --popover:               oklch(1.0000 0.0000 89.88);
+  --popover-foreground:    oklch(0.2238 0.0164 168.32);
+
+  --primary:               oklch(0.5429 0.0964 83.84);   /* #8A6A22 brass */
+  --primary-foreground:    oklch(0.9800 0.0150 90.00);
+  --secondary:             oklch(0.9768 0.0045 134.85);  /* #F6F8F5       */
+  --secondary-foreground:  oklch(0.4081 0.0225 170.38);
+  --muted:                 oklch(0.9768 0.0045 134.85);
+  --muted-foreground:      oklch(0.5567 0.0235 160.94);  /* #68786F       */
+  --accent:                oklch(0.9260 0.0360 89.45);   /* #F0E6CC       */
+  --accent-foreground:     oklch(0.5429 0.0964 83.84);
+
+  --destructive:           oklch(0.5355 0.1405 30.46);   /* #B04738       */
+  --border:                oklch(0.9065 0.0103 145.49);  /* #DCE2DC       */
+  --border-soft:           oklch(0.9376 0.0096 140.52);  /* #E7ECE6       */
+  --input:                 oklch(0.9065 0.0103 145.49);
+  --ring:                  oklch(0.5429 0.0964 83.84);
+
+  /* app semantics — not part of shadcn's set */
+  --ink-2:                 oklch(0.4081 0.0225 170.38);
+  --gain:                  oklch(0.5313 0.0938 163.63);
+  --gain-muted:            oklch(0.9400 0.0216 163.05);
+  --loss:                  oklch(0.5355 0.1405 30.46);
+  --loss-muted:            oklch(0.9317 0.0238 30.49);
+  --brass-line:            oklch(0.8243 0.0790 90.44);
+
+  /* category identity — one per rail entry, never reused as accent */
+  --cat-savings:    oklch(0.5478 0.0574 168.84);
+  --cat-deposits:   oklch(0.5023 0.0564 224.33);
+  --cat-bonds:      oklch(0.7324 0.1043 82.23);
+  --cat-ppf:        oklch(0.6223 0.0902 294.34);
+  --cat-mf:         oklch(0.6683 0.0715 53.69);
+  --cat-equity-in:  oklch(0.5848 0.1011 138.65);
+  --cat-equity-us:  oklch(0.6481 0.0711 247.02);
+  --cat-equity-ae:  oklch(0.6477 0.0752 19.31);
+  --cat-crypto:     oklch(0.6852 0.1076 64.30);
+  --cat-other:      oklch(0.6269 0.0185 168.14);
+  --cat-vehicle:    oklch(0.5900 0.0515 83.67);
+  --cat-liability:  oklch(0.5355 0.1405 30.46);
+
+  --chart-1: var(--cat-savings);
+  --chart-2: var(--cat-deposits);
+  --chart-3: var(--cat-bonds);
+  --chart-4: var(--cat-ppf);
+  --chart-5: var(--cat-mf);
+}
+
+/* ---------- DARK ---------- */
+.dark {
+  --background:            oklch(0.1819 0.0136 169.70);  /* #0C1411 */
+  --foreground:            oklch(0.9442 0.0075 151.89);  /* #E9EEEA */
+  --card:                  oklch(0.2238 0.0164 168.32);  /* #141E1A */
+  --card-foreground:       oklch(0.9442 0.0075 151.89);
+  --popover:               oklch(0.2238 0.0164 168.32);
+  --popover-foreground:    oklch(0.9442 0.0075 151.89);
+
+  --primary:               oklch(0.7324 0.1043 82.23);   /* #C9A257 */
+  --primary-foreground:    oklch(0.1819 0.0136 169.70);
+  --secondary:             oklch(0.2555 0.0192 167.33);  /* #1A2621 */
+  --secondary-foreground:  oklch(0.8051 0.0173 162.64);
+  --muted:                 oklch(0.2555 0.0192 167.33);
+  --muted-foreground:      oklch(0.6558 0.0253 161.37);  /* #84968C */
+  --accent:                oklch(0.2630 0.0243 85.94);   /* #2A2417 */
+  --accent-foreground:     oklch(0.7324 0.1043 82.23);
+
+  --destructive:           oklch(0.6627 0.1350 30.58);   /* #D9705F */
+  --border:                oklch(0.3074 0.0196 169.53);  /* #26332E */
+  --border-soft:           oklch(0.2793 0.0200 169.26);  /* #1F2C27 */
+  --input:                 oklch(0.3074 0.0196 169.53);
+  --ring:                  oklch(0.7324 0.1043 82.23);
+
+  --ink-2:                 oklch(0.8051 0.0173 162.64);
+  --gain:                  oklch(0.6688 0.1044 163.54);  /* #4FA983 */
+  --gain-muted:            oklch(0.2609 0.0315 160.20);
+  --loss:                  oklch(0.6627 0.1350 30.58);
+  --loss-muted:            oklch(0.2367 0.0294 26.47);
+  --brass-line:            oklch(0.4234 0.0620 88.27);
+}
+
+/* ---------- expose to Tailwind ---------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-border-soft: var(--border-soft);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-ink-2: var(--ink-2);
+  --color-gain: var(--gain);
+  --color-gain-muted: var(--gain-muted);
+  --color-loss: var(--loss);
+  --color-loss-muted: var(--loss-muted);
+  --color-brass-line: var(--brass-line);
+
+  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+}

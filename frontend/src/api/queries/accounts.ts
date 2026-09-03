@@ -1,0 +1,53 @@
+import { useQuery } from "@tanstack/react-query";
+import { request } from "../client";
+import { queryKeys } from "../queryKeys";
+import { parseMoney, parseMoneyOrNull } from "../parse";
+import type { AccountDTO } from "../schema";
+import type { Money } from "@/money/Money";
+import { subtract, zero } from "@/money/Money";
+
+export type Account = {
+  id: string;
+  institution: string;
+  nickname: string;
+  purpose: string;
+  branch: string;
+  holder: string;
+  status: "active" | "dormant";
+  balance: Money;
+  /**
+   * The same column meant two opposite things in the sheet. A *floor* is a
+   * problem when breached; a *target* is normal to be below (PRODUCT.md §5.6).
+   */
+  thresholdMode: "floor" | "target";
+  threshold: Money | null;
+  /** Signed distance from the threshold. Null when none is set. */
+  gap: Money | null;
+  lastUpdated: string;
+  categoryKey: string;
+};
+
+export function useAccounts() {
+  return useQuery({
+    queryKey: queryKeys.accounts.list(),
+    queryFn: async (): Promise<Account[]> => {
+      const rows = await request<AccountDTO[]>("/v1/accounts");
+      return rows.map((dto) => {
+        const balance = parseMoney(dto.balance);
+        const threshold = parseMoneyOrNull(dto.threshold);
+        return {
+          ...dto,
+          balance,
+          threshold,
+          gap: threshold ? subtract(balance, threshold) : null,
+        };
+      });
+    },
+  });
+}
+
+/** Only operating accounts can breach: an accumulating account below target is fine. */
+export function isBelowFloor(account: Account): boolean {
+  if (account.thresholdMode !== "floor" || !account.threshold || !account.gap) return false;
+  return account.gap.minor < zero().minor;
+}

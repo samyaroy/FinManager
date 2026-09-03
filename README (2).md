@@ -1,0 +1,195 @@
+# Super Money
+
+Personal net worth and income tracker for a portfolio spread across Indian banks, brokers, government schemes, US and Dubai equities, and crypto. Replaces a Google Sheet with a ledger-backed app that knows what things are worth today, when they mature, and what tax is already paid.
+
+**React 18 · TypeScript · Vite · Tailwind v4 · shadcn/ui · FastAPI · PostgreSQL 16**
+
+---
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [`PRODUCT.md`](./PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
+| [`DESIGN.md`](./DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
+| [`FRONTEND_STRUCTURE.md`](./FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
+| [`SUPER_MONEY_SPEC.md`](./SUPER_MONEY_SPEC.md) | Data model, providers, income schedules, tax rules, build order |
+
+Together these are enough to rebuild the UI from nothing.
+
+---
+
+## Quick start
+
+**Prerequisites:** Node 20+, Python 3.11+, Docker, `uv` (or pip).
+
+```bash
+git clone <repo> supermoney && cd supermoney
+cp .env.example .env          # then fill in the values below
+
+docker compose up -d postgres redis
+cd api && uv sync && uv run alembic upgrade head && uv run fastapi dev app/main.py
+cd ../web && npm install && npm run gen:api && npm run dev
+```
+
+Frontend on `http://localhost:5173`, API on `http://localhost:8000`, OpenAPI at `/docs`.
+
+**Seed some data** so the UI isn't empty on first run:
+
+```bash
+cd api && uv run python -m app.scripts.seed --demo
+```
+
+---
+
+## Environment
+
+```bash
+# api/.env
+DATABASE_URL=postgresql+asyncpg://supermoney:localdev@localhost:5432/supermoney
+REDIS_URL=redis://localhost:6379/0
+JWT_SECRET=                    # openssl rand -hex 32
+PGCRYPTO_KEY=                  # openssl rand -hex 32 — encrypts IFSC, CIF, folio, income
+COINGECKO_DEMO_KEY=            # free tier: 30 req/min, get one
+BASE_CURRENCY=INR
+MARKET_TZ=Asia/Kolkata
+
+# web/.env
+VITE_API_URL=http://localhost:8000
+```
+
+`PGCRYPTO_KEY` is not optional. It encrypts identifiers and income at rest. Lose it and those columns are unrecoverable — back it up somewhere that isn't this repo.
+
+---
+
+## Scripts
+
+### Frontend (`web/`)
+
+```bash
+npm run dev          # Vite dev server
+npm run build        # tsc --noEmit && vite build
+npm run gen:api      # regenerate src/api/schema.d.ts from the running API
+npm run check:api    # regenerate and fail on diff — runs in CI
+npm run lint         # eslint + prettier
+npm run test         # vitest
+npm run test:e2e     # playwright
+```
+
+### Backend (`api/`)
+
+```bash
+uv run fastapi dev app/main.py
+uv run alembic revision --autogenerate -m "..."
+uv run alembic upgrade head
+uv run celery -A app.workers worker -l info
+uv run celery -A app.workers beat -l info
+uv run pytest
+```
+
+---
+
+## Repository layout
+
+```
+supermoney/
+├── api/                    # FastAPI, SQLAlchemy, Alembic, Celery
+│   └── app/
+│       ├── api/v1/         # routers
+│       ├── db/             # models + migrations
+│       ├── providers/      # PriceProvider implementations
+│       ├── services/       # ledger, valuation, analytics, tax, schedules
+│       └── workers/        # scheduled fetchers, nightly snapshots
+├── web/                    # React frontend — see FRONTEND_STRUCTURE.md
+├── docker-compose.yml
+└── docs/
+```
+
+---
+
+## Market data
+
+| Asset | Source | Cadence | Reality |
+|---|---|---|---|
+| Indian equities | yfinance (`RELIANCE.NS`) | 60s in market hours | ~15 min delayed |
+| Mutual funds | AMFI via `api.mfapi.in` | Daily, ~21:05 IST | End-of-day NAV by design |
+| US equities | yfinance | 60s in US hours | ~15 min delayed |
+| Crypto | CoinGecko | 60s | Genuinely live |
+| FX (USD, AED → INR) | Frankfurter / ECB | Daily | Reference rates |
+| Gold (for SGB) | Yahoo `GC=F` | Daily | |
+| Dubai (DFM/ADX) | — | Manual | No usable free feed |
+
+Every source implements one `PriceProvider` protocol with an ordered fallback chain, so swapping in a broker API later (Kite, Upstox) is one new class and a config row. Polling respects NSE hours and an exchange holiday table, batches symbols rather than fanning out per holding, and records failures in `provider_health` so the UI can say *"NSE prices last updated 40 min ago"* instead of quietly showing stale numbers as current.
+
+---
+
+## Common tasks
+
+### Add a shadcn component
+
+```bash
+cd web && npx shadcn@latest add <component>
+```
+
+Lands in `src/ui/primitives/` per the aliases in `components.json`. Don't edit generated primitives directly — wrap them in `src/ui/` if you need app-specific behaviour.
+
+### Add an asset category
+
+Categories are config, not pages. One file plus one line:
+
+```ts
+// src/domain/categories/gold-etf.ts
+export const goldEtf: CategoryView<GoldEtfRow> = {
+  key: "gold-etf",
+  title: "Gold ETF",
+  group: "investable",
+  accent: "cat-bonds",
+  useData: () => useHoldings("gold-etf"),
+  stats: [...],
+  spreads: [...],
+  columns: [...],
+  allocation: { targeted: true, targetPct: 2.0 },
+};
+
+// src/domain/categories/registry.ts
+export const REGISTRY = { ...existing, "gold-etf": goldEtf };
+```
+
+No new route, no new component. `CategoryPage` renders all of them.
+
+### Add a price provider
+
+Implement `get_quotes(symbols) -> dict[str, Quote]` in `api/app/providers/`, register it for an asset class, add the mapping rows to `instrument_identifiers`. Nothing else moves.
+
+---
+
+## Testing
+
+```
+web/src/money/__tests__/       # exhaustive — this is where bugs cost the most
+web/src/domain/__tests__/      # ISIN check digit, FY boundaries, drift maths
+web/tests/e2e/                 # Playwright: mode switch, drill-down, log income
+api/tests/                     # ledger → lots, XIRR, schedule generation, tax
+```
+
+Three things to test before anything else, because each has a wrong answer that looks plausible: rupee formatting (`₹19,96,075`, `₹19.96L`, `₹1.2Cr`), financial-year boundaries (31 March vs 1 April, plus the calendar-year path for Schedule FA), and the ISIN check digit.
+
+---
+
+## Security
+
+This app aggregates an entire financial life in one place. That concentration is the reason it deserves better handling than a personal project usually gets.
+
+- **Never store a CVV.** Not encrypted, not hashed, not at all. Cards keep last-4 only.
+- Account numbers, IFSC, CIF, folio, BO ID, engine and chassis numbers are encrypted at rest with `pgcrypto`. Only last-4 is stored in the clear.
+- Income and TDS columns are encrypted at the column, with the key held outside the database.
+- **Income never enters a provider call signature.** Every other number gets sent outward to look something up; income has nothing to look up. Make that structural so it can't leak when someone adds a source later.
+- JWT with refresh rotation, argon2 password hashing, TOTP 2FA.
+- Run it behind Tailscale or on a private network, not the open internet.
+- Nightly `pg_dump`, encrypted, to object storage — and actually test a restore.
+
+---
+
+## Disclaimer
+
+Tax figures are estimates based on rules that change with every Budget; check them with a CA before acting. Cover-adequacy benchmarks are conventions, not advice. Free price sources are delayed — only crypto is genuinely live. Nothing this app produces is a recommendation to buy, sell or hold anything.
