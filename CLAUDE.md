@@ -12,13 +12,13 @@ detail pages.
 | Layer | Where | State |
 |---|---|---|
 | Frontend | `frontend/` | Complete against `src/api/fixtures/`. 83 tests, builds clean. Runs with no backend. |
-| Database | `api/db/`, `api/migrations/` | Complete. 7 migrations, 40 tables, 122 CHECK constraints, 50/50 constraint tests. |
-| Backend | `api/` | **Not started.** Only the database layer lives here. |
+| Database | `backend/db/`, `backend/migrations/` | Complete. 7 migrations, 40 tables, 122 CHECK constraints, 50/50 constraint tests. |
+| Backend | `backend/` | **Not started.** Only the database layer lives here. |
 
 Next piece of work is the FastAPI backend: SQLAlchemy models over the existing
 schema, the `PriceProvider` layer, ledger/valuation/analytics services, and the
 `/api/v1` routers the frontend's queries in `frontend/src/api/queries/` already
-expect. `SPEC.md` §5 has the layout.
+expect. `docs/SPEC.md` §5 has the layout.
 
 ## Reference documents
 
@@ -27,12 +27,12 @@ for every session's context. Read the relevant one when you touch that area:
 
 | Doc | Read it when |
 |---|---|
-| `PRODUCT.md` | Changing a screen, its contents, or its empty/loading/error states |
-| `DESIGN.md` | Touching tokens, components, charts, or anything visual |
-| `FRONTEND_STRUCTURE.md` | Adding files to `frontend/`, or unsure where something belongs |
-| `DATABASE.md` | Any schema change. Explains *why* each constraint exists |
-| `ERD.md` | Orienting in the schema — diagrams generated from `pg_catalog` |
-| `SPEC.md` | Data model, price providers, income schedules, tax rules, build order |
+| `docs/PRODUCT.md` | Changing a screen, its contents, or its empty/loading/error states |
+| `docs/DESIGN.md` | Touching tokens, components, charts, or anything visual |
+| `docs/FRONTEND_STRUCTURE.md` | Adding files to `frontend/`, or unsure where something belongs |
+| `docs/DATABASE.md` | Any schema change. Explains *why* each constraint exists |
+| `docs/ERD.md` | Orienting in the schema — diagrams generated from `pg_catalog` |
+| `docs/SPEC.md` | Data model, price providers, income schedules, tax rules, build order |
 
 ## Non-negotiables
 
@@ -83,8 +83,8 @@ Do not rediscover these.
 - **Adding an asset category** is config, not a page: one file in
   `frontend/src/domain/categories/` plus one line in `registry.ts`. No new
   route, no new component — `CategoryPage` renders all of them.
-- **Adding a migration** means a new `.sql` pair (`api/db/schema/` and
-  `api/db/schema/down/`) plus a revision that runs them.
+- **Adding a migration** means a new `.sql` pair (`backend/db/schema/` and
+  `backend/db/schema/down/`) plus a revision that runs them.
   `alembic revision --autogenerate` is **not** used: the schema relies on
   domains, enums, plpgsql, partitioning, `EXCLUDE` and RLS, none of which
   autogenerate can express. Every migration must survive
@@ -114,7 +114,7 @@ make help           # everything
   OpenAPI document. Do not hand-write those types.
 - Three figures in the original workbook disagreed with their own detail pages
   — Indian Stocks by exactly 2×, US Stocks by ~2×, Mutual Funds by ₹2,000.
-  Resolve them by hand before importing any real data; `DATABASE.md` §1 has
+  Resolve them by hand before importing any real data; `docs/DATABASE.md` §1 has
   the table.
 - Tax rates and thresholds live in the `tax_parameters` table, never in code.
   They change with every Budget, and historic years must keep computing with

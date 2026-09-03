@@ -1,7 +1,7 @@
 """Physical assets, the IRDAI depreciation slab, insurance policies, claims and obligations.
 
 Executes db/schema/005_assets_insurance.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0005
 Revises: 0004

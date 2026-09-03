@@ -18,10 +18,10 @@ db-down:  ## stop the containers
 	docker compose down
 
 db-migrate:  ## apply every migration
-	cd api && DATABASE_URL="$(DB_URL)" alembic upgrade head
+	cd backend && DATABASE_URL="$(DB_URL)" alembic upgrade head
 
 db-downgrade:  ## roll back one revision
-	cd api && DATABASE_URL="$(DB_URL)" alembic downgrade -1
+	cd backend && DATABASE_URL="$(DB_URL)" alembic downgrade -1
 
 db-reset:  ## drop, recreate and migrate — destroys all local data
 	$(PSQL)/postgres -c "DROP DATABASE IF EXISTS supermoney WITH (FORCE)"
@@ -31,8 +31,8 @@ db-reset:  ## drop, recreate and migrate — destroys all local data
 db-test:  ## migrate a scratch database and run the 50 constraint tests
 	$(PSQL)/postgres -c "DROP DATABASE IF EXISTS supermoney_test WITH (FORCE)"
 	$(PSQL)/postgres -c "CREATE DATABASE supermoney_test OWNER supermoney"
-	cd api && DATABASE_URL="postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney_test" alembic upgrade head
-	$(PSQL)/supermoney_test -v ON_ERROR_STOP=1 -f api/db/tests/900_constraints.sql
+	cd backend && DATABASE_URL="postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney_test" alembic upgrade head
+	$(PSQL)/supermoney_test -v ON_ERROR_STOP=1 -f backend/db/tests/900_constraints.sql
 
 db-shell:  ## open a psql session
 	$(PSQL)/supermoney

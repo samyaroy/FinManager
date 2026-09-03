@@ -1,7 +1,7 @@
 """Instrument identity keyed on uid, provider identifier mapping, institutions and accounts.
 
 Executes db/schema/002_instruments_accounts.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0002
 Revises: 0001

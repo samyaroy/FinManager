@@ -1,7 +1,7 @@
 """Append-only transaction ledger with sign conventions, plus FIFO tax lots and disposals.
 
 Executes db/schema/003_ledger.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0003
 Revises: 0002

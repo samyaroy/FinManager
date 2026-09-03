@@ -10,12 +10,12 @@ Personal net worth and income tracker for a portfolio spread across Indian banks
 
 | Document | What's in it |
 |---|---|
-| [`PRODUCT.md`](./PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
-| [`DESIGN.md`](./DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
-| [`FRONTEND_STRUCTURE.md`](./FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
-| [`DATABASE.md`](./DATABASE.md) | Schema design, the constraints that encode business rules, and how they were verified |
-| [`ERD.md`](./ERD.md) | Entity relationship diagrams, generated from the live catalog |
-| [`SPEC.md`](./SPEC.md) | Data model, price providers, income schedules, tax rules, build order |
+| [`PRODUCT.md`](./docs/PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
+| [`DESIGN.md`](./docs/DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
+| [`FRONTEND_STRUCTURE.md`](./docs/FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
+| [`DATABASE.md`](./docs/DATABASE.md) | Schema design, the constraints that encode business rules, and how they were verified |
+| [`ERD.md`](./docs/ERD.md) | Entity relationship diagrams, generated from the live catalog |
+| [`SPEC.md`](./docs/SPEC.md) | Data model, price providers, income schedules, tax rules, build order |
 | [`CLAUDE.md`](./CLAUDE.md) | Project instructions Claude Code loads automatically — invariants, gotchas, conventions |
 
 Together these are enough to rebuild the app from nothing.
@@ -26,9 +26,9 @@ Together these are enough to rebuild the app from nothing.
 
 | Layer | State |
 |---|---|
-| **Frontend** | Complete against a fixture layer — every screen in `PRODUCT.md`, 83 tests, builds clean |
+| **Frontend** | Complete against a fixture layer — every screen in `docs/PRODUCT.md`, 83 tests, builds clean |
 | **Database** | Complete — 7 migrations, 40 tables, 122 CHECK constraints, 50/50 constraint tests |
-| **Backend** | Not started. `api/` holds the database layer only |
+| **Backend** | Not started. `backend/` holds the database layer only |
 
 The frontend runs standalone today: it reads `src/api/fixtures/`, so you can
 see every screen without a server. Wiring it to a real API is the next step
@@ -47,7 +47,7 @@ git clone https://github.com/samyaroy/FinManager && cd FinManager
 cd frontend && npm ci && npm run dev     # http://localhost:5173
 
 # Database
-pip install -r api/requirements.txt
+pip install -r backend/requirements.txt
 make db-up          # Postgres + Redis
 make db-migrate     # alembic upgrade head
 make db-test        # 50 constraint tests on a scratch database
@@ -60,7 +60,7 @@ make db-test        # 50 constraint tests on a scratch database
 ## Environment
 
 ```bash
-# api/.env
+# backend/.env
 DATABASE_URL=postgresql+asyncpg://supermoney:localdev@localhost:5432/supermoney
 REDIS_URL=redis://localhost:6379/0
 JWT_SECRET=                    # openssl rand -hex 32
@@ -69,7 +69,7 @@ COINGECKO_DEMO_KEY=            # free tier: 30 req/min, get one
 BASE_CURRENCY=INR
 MARKET_TZ=Asia/Kolkata
 
-# web/.env
+# frontend/.env
 VITE_API_URL=http://localhost:8000
 ```
 
@@ -79,7 +79,7 @@ VITE_API_URL=http://localhost:8000
 
 ## Scripts
 
-### Frontend (`web/`)
+### Frontend (`frontend/`)
 
 ```bash
 npm run dev          # Vite dev server
@@ -91,34 +91,46 @@ npm run test         # vitest
 npm run test:e2e     # playwright
 ```
 
-### Backend (`api/`)
+### Backend (`backend/`)
+
+Only the database layer exists today, so only the migration commands run:
 
 ```bash
-uv run fastapi dev app/main.py
-uv run alembic revision --autogenerate -m "..."
-uv run alembic upgrade head
-uv run celery -A app.workers worker -l info
-uv run celery -A app.workers beat -l info
-uv run pytest
+cd backend
+DATABASE_URL=... alembic upgrade head    # apply every migration
+DATABASE_URL=... alembic downgrade -1    # roll back one revision
 ```
+
+`alembic revision --autogenerate` is deliberately not used — see
+[`backend/README.md`](./backend/README.md). The FastAPI, Celery and pytest
+commands arrive with the application code.
 
 ---
 
 ## Repository layout
 
 ```
-supermoney/
-├── api/                    # FastAPI, SQLAlchemy, Alembic, Celery
-│   └── app/
-│       ├── api/v1/         # routers
-│       ├── db/             # models + migrations
-│       ├── providers/      # PriceProvider implementations
-│       ├── services/       # ledger, valuation, analytics, tax, schedules
-│       └── workers/        # scheduled fetchers, nightly snapshots
-├── web/                    # React frontend — see FRONTEND_STRUCTURE.md
-├── docker-compose.yml
-└── docs/
+FinManager/
+├── backend/                # the database layer today; the API lands here
+│   ├── db/
+│   │   ├── schema/         # reviewed DDL, one file per module, plus down/
+│   │   └── tests/          # 900_constraints.sql — 50 refusals
+│   ├── migrations/         # Alembic, one revision per schema file
+│   ├── alembic.ini
+│   └── requirements.txt
+├── frontend/               # React app — see docs/FRONTEND_STRUCTURE.md
+├── docs/                   # PRODUCT · DESIGN · FRONTEND_STRUCTURE
+│                           # DATABASE · ERD · SPEC
+├── .github/workflows/      # database.yml — migrate, round trip, constraints
+├── docker-compose.yml      # Postgres 16 + Redis
+├── Makefile                # make help
+└── CLAUDE.md               # project instructions, loaded automatically
 ```
+
+When the API is written it goes under `backend/app/` — routers in `app/api/v1/`,
+`PriceProvider` implementations in `app/providers/`, ledger and valuation in
+`app/services/`, scheduled fetchers in `app/workers/`. `docs/SPEC.md` §5 has the
+full layout.
 
 ---
 
@@ -143,7 +155,7 @@ Every source implements one `PriceProvider` protocol with an ordered fallback ch
 ### Add a shadcn component
 
 ```bash
-cd web && npx shadcn@latest add <component>
+cd frontend && npx shadcn@latest add <component>
 ```
 
 Lands in `src/ui/primitives/` per the aliases in `components.json`. Don't edit generated primitives directly — wrap them in `src/ui/` if you need app-specific behaviour.
@@ -174,17 +186,18 @@ No new route, no new component. `CategoryPage` renders all of them.
 
 ### Add a price provider
 
-Implement `get_quotes(symbols) -> dict[str, Quote]` in `api/app/providers/`, register it for an asset class, add the mapping rows to `instrument_identifiers`. Nothing else moves.
+Implement `get_quotes(symbols) -> dict[str, Quote]` in `backend/app/providers/`, register it for an asset class, add the mapping rows to `instrument_identifiers`. Nothing else moves.
 
 ---
 
 ## Testing
 
 ```
-web/src/money/__tests__/       # exhaustive — this is where bugs cost the most
-web/src/domain/__tests__/      # ISIN check digit, FY boundaries, drift maths
-web/tests/e2e/                 # Playwright: mode switch, drill-down, log income
-api/tests/                     # ledger → lots, XIRR, schedule generation, tax
+frontend/src/money/__tests__/    # exhaustive — this is where bugs cost the most
+frontend/src/domain/__tests__/   # ISIN check digit, FY boundaries, drift maths
+frontend/tests/e2e/              # Playwright: mode switch, drill-down, log income
+backend/db/tests/                # 50 constraint refusals, run by `make db-test`
+backend/tests/                   # ledger → lots, XIRR, schedules, tax (with the API)
 ```
 
 Three things to test before anything else, because each has a wrong answer that looks plausible: rupee formatting (`₹19,96,075`, `₹19.96L`, `₹1.2Cr`), financial-year boundaries (31 March vs 1 April, plus the calendar-year path for Schedule FA), and the ISIN check digit.

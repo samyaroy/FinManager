@@ -1,7 +1,7 @@
 """Extensions, domains, enums, ISIN and financial-year functions, encryption helpers, users.
 
 Executes db/schema/001_foundations.sql, which is the reviewed source of truth for this
-revision. See DATABASE.md for the reasoning behind each constraint.
+revision. See docs/DATABASE.md for the reasoning behind each constraint.
 
 Revision ID: 0001
 Revises: -

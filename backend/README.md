@@ -1,10 +1,10 @@
-# api
+# backend
 
 The backend. Today it contains the database layer only — schema, migrations
 and the constraint test suite. Application code lands here later.
 
 ```
-api/
+backend/
 ├── alembic.ini
 ├── requirements.txt
 ├── db/
@@ -41,7 +41,7 @@ make db-reset     # drop, recreate, migrate
 Or directly:
 
 ```bash
-cd api
+cd backend
 pip install -r requirements.txt
 DATABASE_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney \
   alembic upgrade head

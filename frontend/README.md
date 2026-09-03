@@ -1,7 +1,7 @@
 # Super Money — web
 
-The React frontend described in [`DESIGN.md`](../DESIGN%20%281%29.md),
-[`PRODUCT.md`](../PRODUCT.md) and the frontend structure brief.
+The React frontend described in [`DESIGN.md`](../docs/DESIGN.md),
+[`PRODUCT.md`](../docs/PRODUCT.md) and the frontend structure brief.
 
 **React 18 · TypeScript · Vite · Tailwind v4 · Radix · TanStack Query · Recharts**
 
