@@ -1,6 +1,12 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  forwardRef,
+  type ComponentProps,
+  type ComponentPropsWithoutRef,
+  type ElementRef,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/cn";
 
 export function Label({ className, ...props }: ComponentProps<"label">) {
@@ -15,9 +21,10 @@ export function Label({ className, ...props }: ComponentProps<"label">) {
   );
 }
 
-export function Input({ className, ...props }: ComponentProps<"input">) {
-  return (
+export const Input = forwardRef<HTMLInputElement, ComponentProps<"input">>(
+  ({ className, ...props }, ref) => (
     <input
+      ref={ref}
       className={cn(
         "h-8 w-full rounded-md border border-input bg-card px-2.5 text-[13px]",
         "placeholder:text-muted-foreground",
@@ -28,12 +35,14 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
       )}
       {...props}
     />
-  );
-}
+  ),
+);
+Input.displayName = "Input";
 
-export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return (
+export const Textarea = forwardRef<HTMLTextAreaElement, ComponentProps<"textarea">>(
+  ({ className, ...props }, ref) => (
     <textarea
+      ref={ref}
       className={cn(
         "min-h-[64px] w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-[13px]",
         "placeholder:text-muted-foreground",
@@ -42,8 +51,9 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
       )}
       {...props}
     />
-  );
-}
+  ),
+);
+Textarea.displayName = "Textarea";
 
 /** Label, control and error message as one block. */
 export function Field({
@@ -77,13 +87,12 @@ export function Field({
 export const Select = SelectPrimitive.Root;
 export const SelectValue = SelectPrimitive.Value;
 
-export function SelectTrigger({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof SelectPrimitive.Trigger>) {
-  return (
+export const SelectTrigger = forwardRef<
+  ElementRef<typeof SelectPrimitive.Trigger>,
+  ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
+>(({ className, children, ...props }, ref) => (
     <SelectPrimitive.Trigger
+      ref={ref}
       className={cn(
         "flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-[13px]",
         "focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1",
@@ -96,8 +105,8 @@ export function SelectTrigger({
         <ChevronDown className="size-3.5 text-muted-foreground" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
-  );
-}
+  ));
+SelectTrigger.displayName = SelectPrimitive.Trigger.displayName;
 
 export function SelectContent({
   className,
@@ -121,13 +130,12 @@ export function SelectContent({
   );
 }
 
-export function SelectItem({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof SelectPrimitive.Item>) {
-  return (
+export const SelectItem = forwardRef<
+  ElementRef<typeof SelectPrimitive.Item>,
+  ComponentPropsWithoutRef<typeof SelectPrimitive.Item>
+>(({ className, children, ...props }, ref) => (
     <SelectPrimitive.Item
+      ref={ref}
       className={cn(
         "relative flex cursor-default select-none items-center gap-2 rounded-sm py-1 pl-6 pr-2 text-[13px] outline-none",
         "data-[highlighted]:bg-secondary data-[state=checked]:text-primary",
@@ -142,5 +150,5 @@ export function SelectItem({
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
-  );
-}
+  ));
+SelectItem.displayName = SelectPrimitive.Item.displayName;

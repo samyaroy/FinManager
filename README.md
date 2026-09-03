@@ -11,6 +11,8 @@ Personal net worth and income tracker for a portfolio spread across Indian banks
 | Document | What's in it |
 |---|---|
 | [`STARTUP.md`](./docs/STARTUP.md) | Exact commands to run the frontend, database services, migrations, and checks |
+| [`BACKEND.md`](./docs/BACKEND.md) | Fixed FastAPI behavior and frontend/API contract |
+| [`BACKEND_PLAN.md`](./docs/BACKEND_PLAN.md) | Backend delivery phases, acceptance criteria, and verification matrix |
 | [`PRODUCT.md`](./docs/PRODUCT.md) | Every screen, its contents, and its empty/loading/error states |
 | [`DESIGN.md`](./docs/DESIGN.md) | Design tokens, shadcn setup, component mapping, custom components |
 | [`FRONTEND_STRUCTURE.md`](./docs/FRONTEND_STRUCTURE.md) | Frontend file tree and the types that hold it together |
@@ -27,13 +29,12 @@ Together these are enough to rebuild the app from nothing.
 
 | Layer | State |
 |---|---|
-| **Frontend** | Complete against a fixture layer — every screen in `docs/PRODUCT.md`, 83 tests, builds clean |
+| **Frontend** | Complete against fixtures and the HTTP API — every screen in `docs/PRODUCT.md`, 85 tests, builds clean |
 | **Database** | Complete — 7 migrations, 40 tables, 122 CHECK constraints, 50/50 constraint tests |
-| **Backend** | Not started. `backend/` holds the database layer only |
+| **Backend** | FastAPI implemented — auth/RLS, reads and writes, FIFO ledger, providers/jobs, analytics/tax, imports, SSE, and demo seed |
 
-The frontend runs standalone today: it reads `src/api/fixtures/`, so you can
-see every screen without a server. Wiring it to a real API is the next step
-after the backend exists.
+The frontend still runs standalone from `src/api/fixtures/`, or it can use the
+FastAPI service by setting `VITE_API_URL=http://localhost:8000`.
 
 ---
 
@@ -48,8 +49,11 @@ git clone https://github.com/samyaroy/FinManager && cd FinManager
 cd frontend && npm ci && npm run dev     # http://localhost:5173
 ```
 
-Leave `VITE_API_URL` unset. Setting it opts into a real API, which has not been
-implemented yet.
+Leave `VITE_API_URL` unset for fixture mode. For the complete system, use:
+
+```bash
+./start.sh
+```
 
 Database development additionally requires Python 3.12+, Docker Compose v2,
 and `make`:
@@ -63,12 +67,13 @@ python -m pip install -r backend/requirements.txt
 # Database
 make db-up          # Postgres + Redis
 make db-migrate     # alembic upgrade head
+make db-app-role    # provision the non-superuser API role
 make db-test        # 50 constraint tests on a scratch database
 ```
 
 `make help` lists every task. See the complete [local startup
 guide](./docs/STARTUP.md) for prerequisites, first-run setup, shutdown, custom
-database URLs, and the commands that are not available until the API is built.
+database URLs, authentication, and verification commands.
 
 ---
 
@@ -86,24 +91,24 @@ DATABASE_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney 
   alembic upgrade head
 ```
 
-The frontend uses fixtures when `VITE_API_URL` is unset. The remaining values
-below are planned configuration for the future API and are not consumed by an
-application process today:
+The frontend uses fixtures when `VITE_API_URL` is unset. FastAPI consumes:
 
 ```bash
+DATABASE_URL=postgresql+psycopg://supermoney_app:localapp@localhost:5432/supermoney
 REDIS_URL=redis://localhost:6379/0
 JWT_SECRET=                    # openssl rand -hex 32
 PGCRYPTO_KEY=                  # openssl rand -hex 32 — encrypts IFSC, CIF, folio, income
 COINGECKO_DEMO_KEY=            # free tier: 30 req/min, get one
 BASE_CURRENCY=INR
 MARKET_TZ=Asia/Kolkata
+DEMO_AUTH_BYPASS=false         # local-only; rejected in production
+SCHEDULER_ENABLED=false
 
 VITE_API_URL=http://localhost:8000
 ```
 
-When the API is implemented, `PGCRYPTO_KEY` will not be optional. It encrypts
-identifiers and income at rest; losing it will make those columns
-unrecoverable, so it must be backed up somewhere outside this repository.
+`PGCRYPTO_KEY` encrypts identifiers and income at rest; losing it makes those
+columns unrecoverable, so back it up somewhere outside this repository.
 
 ---
 
@@ -123,17 +128,17 @@ npm run test:e2e     # placeholder; Playwright/specs are not installed yet
 
 ### Backend (`backend/`)
 
-Only the database layer exists today, so only the migration commands run:
-
 ```bash
 cd backend
+uvicorn app.main:app --reload --port 8000
+pytest -q
 DATABASE_URL=... alembic upgrade head    # apply every migration
 DATABASE_URL=... alembic downgrade -1    # roll back one revision
 ```
 
 `alembic revision --autogenerate` is deliberately not used — see
-[`backend/README.md`](./backend/README.md). The FastAPI, Celery and pytest
-commands arrive with the application code.
+[`backend/README.md`](./backend/README.md). Scheduled work uses APScheduler in
+the API lifespan rather than a separate Celery process.
 
 ---
 
@@ -141,7 +146,8 @@ commands arrive with the application code.
 
 ```
 FinManager/
-├── backend/                # the database layer today; the API lands here
+├── backend/                # FastAPI application and database layer
+│   ├── app/                # routes, services, providers, workers, seed
 │   ├── db/
 │   │   ├── schema/         # reviewed DDL, one file per module, plus down/
 │   │   └── tests/          # 900_constraints.sql — 50 refusals
@@ -157,10 +163,9 @@ FinManager/
 └── CLAUDE.md               # project instructions, loaded automatically
 ```
 
-When the API is written it goes under `backend/app/` — routers in `app/api/v1/`,
-`PriceProvider` implementations in `app/providers/`, ledger and valuation in
-`app/services/`, scheduled fetchers in `app/workers/`. `docs/SPEC.md` §5 has the
-full layout.
+FastAPI routers live in `app/api/v1/`, providers in `app/providers/`, ledger
+and valuation code in `app/services/`, and scheduled fetchers in
+`app/workers/`. `docs/SPEC.md` §5 has the full layout.
 
 ---
 
@@ -176,7 +181,12 @@ full layout.
 | Gold (for SGB) | Yahoo `GC=F` | Daily | |
 | Dubai (DFM/ADX) | — | Manual | No usable free feed |
 
-Every source implements one `PriceProvider` protocol with an ordered fallback chain, so swapping in a broker API later (Kite, Upstox) is one new class and a config row. Polling respects NSE hours and an exchange holiday table, batches symbols rather than fanning out per holding, and records failures in `provider_health` so the UI can say *"NSE prices last updated 40 min ago"* instead of quietly showing stale numbers as current.
+Every source implements one `PriceProvider` protocol with an ordered fallback
+registry, so a broker API can be added without changing the portfolio service.
+Polling respects weekday exchange hours and batches symbols rather than
+fanning out per holding. The current schema has no exchange-holiday table, so
+holiday closures remain a follow-up. Failures are recorded in
+`provider_health`, allowing the UI to show stale-source context.
 
 ---
 

@@ -5,6 +5,7 @@ import { Amount } from "@/ui/money/Amount";
 import { NotesCard, PageHeading, SplitRow } from "@/ui/layout/Panels";
 import { FreshnessBar } from "@/features/networth/FreshnessBar";
 import { AccountSparklines } from "./AccountSparklines";
+import { AddSavingsAccountDialog } from "./AddSavingsAccountDialog";
 import { BalanceHistoryChart } from "./BalanceHistoryChart";
 import { RecordBalancesDialog } from "./RecordBalancesDialog";
 import { isBelowFloor, useAccounts } from "@/api/queries/accounts";
@@ -34,7 +35,12 @@ export default function BalancesPage() {
       <PageHeading
         title="Balances"
         subtitle="An append-only series, not a cell that gets overwritten"
-        action={<RecordBalancesDialog accounts={rows} />}
+        action={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <AddSavingsAccountDialog />
+            <RecordBalancesDialog accounts={rows} />
+          </div>
+        }
       />
 
       <StatTiles

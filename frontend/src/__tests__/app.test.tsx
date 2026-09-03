@@ -111,6 +111,22 @@ describe("category pages", () => {
   });
 });
 
+describe("balances", () => {
+  it("adds a savings account from the balances page", async () => {
+    const user = userEvent.setup();
+    renderAt("/networth/balances");
+    await screen.findByRole("heading", { name: "Balances" });
+
+    await user.click(screen.getByRole("button", { name: /add savings account/i }));
+    const dialog = screen.getByRole("dialog", { name: "Add savings account" });
+    await user.type(within(dialog).getByPlaceholderText("HDFC Bank"), "Test Bank");
+    await user.type(within(dialog).getByPlaceholderText("Emergency fund"), "New savings");
+    await user.click(within(dialog).getByRole("button", { name: "Add account" }));
+
+    expect(await screen.findByText("New savings")).toBeInTheDocument();
+  });
+});
+
 describe("income mode", () => {
   it("renders the FY summary and defaults the blur on", async () => {
     renderAt("/income");
@@ -143,6 +159,16 @@ describe("income mode", () => {
 });
 
 describe("chrome", () => {
+  it("groups the mode switch beside the blur control", async () => {
+    renderAt("/networth");
+    await screen.findByText("Investable net worth");
+    const modeSwitch = screen.getByRole("radiogroup", {
+      name: "Switch between net worth and income",
+    });
+    const controls = modeSwitch.parentElement;
+    expect(controls).toContainElement(screen.getByRole("button", { name: /blur/i }));
+  });
+
   it("switches modes and swaps the rail", async () => {
     const user = userEvent.setup();
     renderAt("/networth");

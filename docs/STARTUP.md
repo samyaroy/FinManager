@@ -1,32 +1,31 @@
 # Starting Super Money locally
 
-This guide describes what can actually be started in the repository today.
+Super Money has two useful local modes:
 
-## Current runtime map
+1. **Frontend only** — instant UI using bundled fixtures; no database or API.
+2. **Full system** — React → FastAPI → PostgreSQL, with Redis-backed refresh
+   tokens, scheduled price jobs, and optional deterministic demo data.
 
-| Component | Command | Address | Current role |
-|---|---|---|---|
-| React/Vite frontend | `make frontend-dev` | <http://localhost:5173> | Complete UI backed by bundled fixture data |
-| PostgreSQL 16 | `make db-up` | `localhost:5432` | Implemented schema and migrations; not yet connected to the UI |
-| Redis 7 | `make db-up` | `localhost:6379` | Reserved for the future API/workers; nothing consumes it yet |
-| FastAPI | None yet | Planned for `localhost:8000` | Not implemented |
-| Background workers | None yet | — | Not implemented |
+## Runtime map
 
-The only application process currently required to use the product is the
-frontend. Starting PostgreSQL and Redis is useful for database development and
-migration testing, but it does not change the data displayed by the frontend.
+| Component | Address | Purpose |
+|---|---|---|
+| React/Vite | <http://localhost:5173> | Browser application |
+| FastAPI | <http://localhost:8000> | JSON API, auth, ledger, analytics, imports, SSE |
+| OpenAPI | <http://localhost:8000/docs> | Interactive route documentation |
+| PostgreSQL 16 | `localhost:5432` | Ledger and all durable application data |
+| Redis 7 | `localhost:6379` | Refresh-token rotation and revocation |
+| APScheduler | inside FastAPI | Quotes, generated payments, nightly snapshots |
 
 ## Prerequisites
 
-- Node.js `20.19+` or `22.12+` (required by the installed Vite version)
-- npm (included with Node.js)
-- Python 3.12+ for Alembic migrations
-- Docker with Compose v2 for PostgreSQL and Redis
+- Node.js `20.19+` or `22.12+` and npm
+- Python 3.12+
+- Docker with Compose v2
 - `make`
-- Optional: the `psql` client for `make db-shell`, `make db-reset`, and
-  `make db-test`
+- Optional: `psql` for `make db-shell`, `make db-reset`, and `make db-test`
 
-Check the tools you have installed:
+Check them with:
 
 ```bash
 node --version
@@ -35,10 +34,54 @@ python3 --version
 docker --version
 docker compose version
 make --version
-psql --version       # optional unless using the psql-based Make targets
 ```
 
-## Fastest start: frontend with demo data
+## One-command full-system start
+
+From a fresh clone, run:
+
+```bash
+git clone https://github.com/samyaroy/FinManager.git
+cd FinManager
+./start.sh
+```
+
+The root [`start.sh`](../start.sh) script:
+
+1. checks Docker, Compose v2, Node, npm, and Make;
+2. runs `npm ci` if frontend dependencies are absent;
+3. starts PostgreSQL and Redis;
+4. builds FastAPI, applies all migrations, and provisions the RLS-safe runtime role;
+5. starts FastAPI and loads deterministic demo data;
+6. runs Vite with `VITE_API_URL=http://localhost:8000`.
+
+Open <http://localhost:5173>. Stop Vite with `Ctrl-C`, then stop the API and
+infrastructure with:
+
+```bash
+make api-down
+```
+
+Database data remains in the Docker `pgdata` volume between runs.
+
+## Fastest start: frontend fixtures
+
+This mode is intentionally independent of the backend.
+
+```bash
+git clone https://github.com/samyaroy/FinManager.git
+cd FinManager/frontend
+npm ci
+unset VITE_API_URL
+npm run dev
+```
+
+Open <http://localhost:5173>. With `VITE_API_URL` unset,
+`frontend/src/api/client.ts` serves every query from `src/api/fixtures/`.
+Writes are simulated; adding a savings account is also reflected in the
+in-memory fixture list until the page is reloaded.
+
+## Full system with Docker
 
 From a fresh clone:
 
@@ -48,169 +91,261 @@ cd FinManager
 
 cd frontend
 npm ci
-npm run dev
+cd ..
+
+make api-up
+make seed-demo-docker
 ```
 
-Open <http://localhost:5173>.
+`make api-up` performs these operations in order:
 
-Leave `VITE_API_URL` unset. Do **not** copy `frontend/.env.example` to
-`frontend/.env` yet: setting that variable switches the UI from fixtures to a
-real HTTP API, and that API has not been implemented. If you already have an
-environment file, remove or comment out its `VITE_API_URL` line before starting
-Vite. A `VITE_API_URL` exported by your shell must also be unset:
+1. starts PostgreSQL and Redis and waits for PostgreSQL readiness;
+2. builds the FastAPI image;
+3. runs `alembic upgrade head` in a one-shot API container;
+4. provisions the non-superuser `supermoney_app` runtime role;
+5. starts FastAPI on port 8000.
 
-```bash
-unset VITE_API_URL
+Create `frontend/.env.local` with:
+
+```dotenv
+VITE_API_URL=http://localhost:8000
 ```
 
-You can run the same server from the repository root after dependencies are
-installed:
+Then start Vite in a second terminal:
 
 ```bash
 make frontend-dev
 ```
 
-Stop the frontend with `Ctrl-C`.
+Open <http://localhost:5173>. The Compose API enables `DEMO_AUTH_BYPASS` only
+for its local environment, so the current frontend—which does not yet contain
+a login screen—can read the seeded `demo@supermoney.local` user. Never enable
+that switch outside local development.
 
-## Start every implemented service
+Useful checks:
 
-This starts PostgreSQL, Redis, applies all database migrations, and starts the
-fixture-backed frontend. The database services are independent of the UI until
-the API layer is built.
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/ready
+curl http://localhost:8000/openapi.json
+docker compose ps
+docker compose logs -f api
+```
+
+Stop the stack with:
+
+```bash
+make api-down
+```
+
+This preserves PostgreSQL data in the `pgdata` volume. Running
+`docker compose down --volumes` also deletes that data, so use it only when a
+blank database is intentional.
+
+## Full system with host Python
+
+Use this when you want Uvicorn reloads while editing backend code.
 
 ### One-time setup
 
-From the repository root:
-
 ```bash
-# Frontend dependencies
-cd frontend
-npm ci
-cd ..
-
-# Migration tooling in an isolated Python environment
+cd FinManager
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r backend/requirements.txt
+
+cd frontend
+npm ci
+cd ..
+
+cp backend/.env.example backend/.env
 ```
 
-On later terminal sessions, reactivate the Python environment before running
-Alembic-backed Make targets:
+For local UI development, edit `backend/.env` and set:
+
+```dotenv
+DEMO_AUTH_BYPASS=true
+SCHEDULER_ENABLED=true
+```
+
+The example secrets are local placeholders. Generate distinct real values
+before any non-local deployment:
+
+```bash
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Start infrastructure and prepare data:
 
 ```bash
 source .venv/bin/activate
-```
-
-### Start infrastructure and migrate the database
-
-```bash
 make db-up
 make db-migrate
-docker compose ps
+make db-app-role
+make seed-demo
 ```
 
-The default local connection is:
-
-```text
-postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney
-```
-
-`make db-up` waits until PostgreSQL reports that it is ready. `make db-migrate`
-then applies the seven Alembic revisions.
-
-### Start the frontend
-
-In a second terminal, from the repository root:
+Start FastAPI in one terminal:
 
 ```bash
-unset VITE_API_URL
+source .venv/bin/activate
+make backend-dev
+```
+
+Start the frontend in another after creating `frontend/.env.local`:
+
+```dotenv
+VITE_API_URL=http://localhost:8000
+```
+
+```bash
 make frontend-dev
 ```
 
-Open <http://localhost:5173>.
+The demo seed is deterministic and safe to run repeatedly. Its direct API
+credentials are:
 
-### Stop everything
-
-Stop Vite with `Ctrl-C`, then run:
-
-```bash
-make db-down
+```text
+email: demo@supermoney.local
+password: demo-change-me
 ```
 
-`make db-down` removes the containers but preserves PostgreSQL data in the
-named `pgdata` volume. `docker compose down --volumes` also deletes that data;
-use it only when you intentionally want a blank database.
+The browser does not need those credentials while the local-only bypass is on.
 
-## Useful verification commands
+### Custom database URLs
+
+Migrations use the owning/admin connection supplied as the Make variable
+`DB_URL`; FastAPI uses `DATABASE_URL` from `backend/.env`. Keep those roles
+separate so the runtime connection cannot bypass RLS:
+
+```bash
+make db-migrate \
+  DB_URL='postgresql+psycopg://schema_owner:password@host:5432/supermoney'
+
+cd backend
+DATABASE_URL='postgresql+psycopg://app_user:password@host:5432/supermoney' \
+  uvicorn app.main:app --port 8000
+```
+
+`make db-app-role` provisions the fixed local Docker role only. Provision the
+equivalent non-owner, non-superuser role through your database platform in
+other environments and grant it table/sequence/function access.
+
+## Adding a savings account
+
+In the browser, open **Net Worth → Balances** and choose **Add savings
+account**. Enter the bank, a nickname, optional account number and IFSC,
+holder, purpose, optional floor/target, and the current balance. The API writes
+the account and its first append-only balance snapshot in one transaction.
+Full account numbers and IFSC values are encrypted with `PGCRYPTO_KEY`; the UI
+only receives display-safe account information.
+
+The equivalent API call is:
+
+```bash
+curl -X POST http://localhost:8000/v1/accounts \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "institution": "HDFC Bank",
+    "nickname": "Emergency fund",
+    "accountNumber": "123456789012",
+    "ifsc": "HDFC0001234",
+    "branch": "Salt Lake",
+    "holder": "first",
+    "purpose": "Six months of expenses",
+    "thresholdMode": "target",
+    "threshold": "500000",
+    "openingBalance": "125000.50",
+    "openedOn": "2026-09-03",
+    "balanceAsOf": "2026-09-03"
+  }'
+```
+
+That anonymous request works only when local demo bypass is enabled. With
+normal authentication, also pass `Authorization: Bearer <access-token>`.
+
+## Authentication without demo bypass
+
+Seed the demo user, leave `DEMO_AUTH_BYPASS=false`, and sign in:
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:8000/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@supermoney.local","password":"demo-change-me"}'
+```
+
+Use the returned `accessToken` as a bearer token. The refresh token is an
+HttpOnly cookie and rotates on every successful refresh:
+
+```bash
+curl -b cookies.txt -c cookies.txt -X POST http://localhost:8000/v1/auth/refresh
+```
+
+## Verification commands
+
+Backend unit and API contract checks:
+
+```bash
+source .venv/bin/activate
+make backend-test
+(cd backend && ruff check app tests)
+(cd backend && python -m compileall -q app tests)
+```
 
 Frontend checks:
 
 ```bash
-cd frontend
-npm run build
-npm test
-npm run lint
+(cd frontend && npm run build)
+(cd frontend && npm test)
+(cd frontend && npm run lint)
 ```
 
-Database checks, after activating `.venv` and starting Docker:
+Database constraint and RLS checks require PostgreSQL:
 
 ```bash
-make db-migrate
 make db-test
+(cd backend && \
+  TEST_DATABASE_URL='postgresql+psycopg://supermoney_app:localapp@localhost:5432/supermoney' \
+  ../.venv/bin/pytest -q tests/test_rls_integration.py)
 ```
 
-`make db-test` drops and recreates only the local `supermoney_test` scratch
-database, migrates it, and runs the 50 database constraint tests. It does not
-touch the default `supermoney` database.
+`make db-test` recreates only the local `supermoney_test` scratch database. It
+does not modify the default `supermoney` database.
 
-To inspect the main local database:
+## Configuration reference
 
-```bash
-make db-shell
-```
+| Variable | Purpose | Local default |
+|---|---|---|
+| `DATABASE_URL` | runtime connection | local non-superuser `supermoney_app` role |
+| `REDIS_URL` | refresh-token store | `redis://localhost:6379/0` |
+| `JWT_SECRET` | access and refresh JWT signing | local placeholder |
+| `PGCRYPTO_KEY` | field encryption | local placeholder |
+| `CORS_ORIGINS` | comma-separated browser origins | Vite localhost origins |
+| `DEMO_AUTH_BYPASS` | anonymous seeded-user access | `false` |
+| `DEMO_USER_EMAIL` | user selected by local bypass | `demo@supermoney.local` |
+| `SCHEDULER_ENABLED` | run jobs inside the API process | `false` |
+| `COINGECKO_DEMO_KEY` | optional CoinGecko demo key | empty |
+| `BASE_CURRENCY` | reporting currency | `INR` |
+| `MARKET_TZ` | scheduler timezone | `Asia/Kolkata` |
+| `VITE_API_URL` | frontend API selection | unset = fixtures |
 
-## Configuration that works today
+Production startup validation rejects the demo bypass, short/default secrets,
+and an insecure refresh cookie. Back up `PGCRYPTO_KEY` outside the repository:
+losing it makes encrypted identifiers and income unrecoverable.
 
-### Database migrations
+## Current schema-bound limitations
 
-The Makefile uses `DB_URL`, with the local Docker URL as its default. Override
-it when migrating a different database:
+The API does not fabricate values the existing database cannot represent:
 
-```bash
-make db-migrate DB_URL='postgresql+psycopg://user:password@host:5432/database'
-```
+- broker reconciliation returns an empty list because no imported-sheet
+  baseline table exists;
+- card due dates and jewellery weights have no source column, so their read
+  models use documented fallback/null values;
+- market polling observes weekdays and exchange hours, but the schema has no
+  exchange-holiday table to supply holiday closures;
+- normal browser authentication still needs a frontend login/bootstrap screen;
+  local API mode therefore uses the explicitly gated demo bypass.
 
-When calling Alembic directly, use `DATABASE_URL` instead:
-
-```bash
-cd backend
-DATABASE_URL='postgresql+psycopg://user:password@host:5432/database' \
-  alembic upgrade head
-```
-
-The migration runner reads the process environment; it does not currently load
-a `backend/.env` file automatically.
-
-### Frontend data source
-
-| `VITE_API_URL` | Result |
-|---|---|
-| Unset | Uses `frontend/src/api/fixtures/`; this is the working mode today |
-| Set, for example to `http://localhost:8000` | Sends requests to that API and enables the live-price event stream |
-
-## Commands that do not work yet
-
-There is no `backend/app/`, FastAPI application, Uvicorn command, Celery worker,
-or API Docker service in this repository. Consequently:
-
-- there is no server to start on port 8000;
-- `npm run gen:api` and `npm run check:api` require a future API exposing
-  `/openapi.json` and will fail without one;
-- `npm run test:e2e` is a placeholder; no Playwright dependency or browser
-  specs are installed yet;
-- setting `VITE_API_URL` makes the current UI report that it cannot reach the
-  server;
-- Redis starts successfully but remains idle.
-
-These are implementation gaps, not additional startup steps.
+These are schema or frontend follow-ups, not hidden startup requirements.
