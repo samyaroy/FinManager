@@ -14,6 +14,7 @@ httpx==0.28.1
 redis==5.2.1
 APScheduler==3.11.0
 scipy==1.15.0
+pypdf==7.2.0
 
 # Test and quality tooling is kept here until the project splits runtime and
 # development lock files.
