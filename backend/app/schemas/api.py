@@ -112,6 +112,92 @@ class TrendPointDTO(ApiModel):
     value: MoneyDTO
 
 
+# --- Price history, holding values, analytics (DAILY_PRICE_HISTORY.md §4.8) ---------
+
+# A ratio as a decimal fraction ("0.0123" is 1.23 %), to ten places.
+Ratio = Annotated[
+    Decimal,
+    PlainSerializer(lambda value: format(value.quantize(Decimal("1e-10")), "f"), return_type=str),
+]
+
+
+class DailyPriceDTO(ApiModel):
+    date: date
+    close: DecimalString
+    adj_close: DecimalString | None
+    currency: Currency
+    source: str
+    staleness: SourceKind
+
+
+class HoldingValuePointDTO(ApiModel):
+    date: date
+    quantity: DecimalString
+    close: DecimalString | None
+    close_date: date | None
+    currency: Currency
+    staleness: SourceKind | None
+    fx_rate: DecimalString | None
+    value_inr: DecimalString | None
+    cost_basis_inr: DecimalString | None
+    missing_price: bool
+    missing_fx: bool
+    stale_price: bool
+
+
+class CategoryValueDTO(ApiModel):
+    key: str
+    label: str
+    value: MoneyDTO
+
+
+class CategoryTrendPointDTO(ApiModel):
+    date: date
+    total: MoneyDTO
+    categories: list[CategoryValueDTO]
+
+
+class AnalyticsPointDTO(ApiModel):
+    date: date
+    value: MoneyDTO | None
+    net_flow: MoneyDTO
+    daily_return: Ratio | None
+    growth: Ratio | None
+    drawdown: Ratio | None
+    # Explicit: the generated alias would be "volatility30D".
+    volatility_30d: Ratio | None = Field(alias="volatility30d")
+    volatility_90d: Ratio | None = Field(alias="volatility90d")
+
+
+class AnalyticsSeriesDTO(ApiModel):
+    scope: Literal["total", "category", "instrument"]
+    key: str | None
+    start_date: date
+    end_date: date
+    twrr: Ratio | None
+    max_drawdown: Ratio | None
+    # Explicit: the generated alias would be "volatility30D".
+    volatility_30d: Ratio | None = Field(alias="volatility30d")
+    volatility_90d: Ratio | None = Field(alias="volatility90d")
+    days_per_year: int
+    points: list[AnalyticsPointDTO]
+    warnings: list[str]
+
+
+class IngestRunDTO(ApiModel):
+    id: UUID
+    job: str
+    started_at: datetime
+    finished_at: datetime | None
+    status: Literal["OK", "PARTIAL", "FAILED"] | None
+    first_date: date | None
+    last_date: date | None
+    rows_upserted: int
+    symbols_missing: list[str]
+    warnings: list[str]
+    error: str | None
+
+
 class AllocationEntryDTO(ApiModel):
     key: str
     label: str

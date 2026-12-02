@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,8 +62,15 @@ async def get_networth(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/networth/trend", response_model=list[TrendPointDTO], tags=["net worth"])
-async def get_trend(session: AsyncSession = Depends(get_session)):
-    return await read.trend(session)
+async def get_trend(
+    first: date | None = Query(None, alias="from", description="First date, inclusive"),
+    last: date | None = Query(None, alias="to", description="Last date, inclusive"),
+    session: AsyncSession = Depends(get_session),
+):
+    """The daily net-worth series, one point per completed day."""
+    if first and last and last < first:
+        raise HTTPException(status_code=422, detail="`to` is before `from`")
+    return await read.trend(session, first, last)
 
 
 @router.get("/networth/allocation", response_model=list[AllocationEntryDTO], tags=["net worth"])

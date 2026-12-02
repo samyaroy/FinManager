@@ -5,6 +5,11 @@ from app.main import app
 CONTRACT_PATHS = {
     "/v1/networth",
     "/v1/networth/trend",
+    "/v1/networth/trend/categories",
+    "/v1/instruments/{uid}/prices",
+    "/v1/holdings/{uid}/value",
+    "/v1/analytics/series",
+    "/v1/ingest/runs",
     "/v1/networth/allocation",
     "/v1/networth/attention",
     "/v1/holdings",
