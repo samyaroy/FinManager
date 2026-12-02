@@ -203,8 +203,10 @@ async def coverage(
 
     A hole is a date on which another instrument of the same market has a
     close and this one does not: the observed trading calendar, since there
-    is no holiday table. Only the last GAP_LOOKBACK_DAYS are checked, so a
-    day a provider genuinely never had is not re-requested forever.
+    is no holiday table. A DELAYED row (IBJA's AM rate before the PM rate is
+    out) is a hole too, so a later run asks again and the EOD rate replaces
+    it. Only the last GAP_LOOKBACK_DAYS are checked, so a day a provider
+    genuinely never had is not re-requested forever.
     """
     if not instrument_ids:
         return {}
@@ -218,11 +220,16 @@ async def coverage(
                WHERE instrument_id = ANY(:ids) AND trade_date >= :since
             )
             SELECT o.instrument_id, o.first, o.last,
-                   (SELECT min(c.trade_date) FROM calendar c
-                     WHERE c.trade_date BETWEEN o.first AND o.last
-                       AND NOT EXISTS (SELECT 1 FROM price_daily p
-                                        WHERE p.instrument_id = o.instrument_id
-                                          AND p.trade_date = c.trade_date)) AS earliest_gap
+                   LEAST(
+                     (SELECT min(c.trade_date) FROM calendar c
+                       WHERE c.trade_date BETWEEN o.first AND o.last
+                         AND NOT EXISTS (SELECT 1 FROM price_daily p
+                                          WHERE p.instrument_id = o.instrument_id
+                                            AND p.trade_date = c.trade_date)),
+                     (SELECT min(p.trade_date) FROM price_daily p
+                       WHERE p.instrument_id = o.instrument_id
+                         AND p.trade_date >= :since AND p.staleness = 'DELAYED')
+                   ) AS earliest_gap
               FROM own o
         """),
         {"ids": list(instrument_ids), "since": today - timedelta(days=GAP_LOOKBACK_DAYS)},
