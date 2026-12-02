@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
     base_currency: Literal["INR", "USD", "AED"] = "INR"
     market_tz: str = "Asia/Kolkata"
     coingecko_demo_key: str | None = None
+    # ECB publishes no AED rate. The dirham has been pegged to the dollar at
+    # 3.6725 since 1997, so AED→INR is derived as USD→INR ÷ this peg.
+    aed_usd_peg: Decimal = Decimal("3.6725")
     scheduler_enabled: bool = False
 
     demo_auth_bypass: bool = False
