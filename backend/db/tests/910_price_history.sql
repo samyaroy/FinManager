@@ -176,6 +176,57 @@ SELECT must_hold(235, 'the tick now lives in its own month',
 SELECT must_hold(236, 'running maintenance again creates nothing',
   ensure_price_snapshot_partitions() = 0);
 
+-- =====================================================================
+-- TICK RETENTION (012): old ticks go only once price_daily covers them
+-- =====================================================================
+-- A month long past, made for this test, with two ticks and no closes yet.
+SELECT ensure_price_snapshot_partitions('2025-01-01', '2025-01-01');
+INSERT INTO price_snapshots (instrument_id, ts, price, currency, source, staleness) VALUES
+  ('99999999-0000-0000-0000-000000000001', '2025-01-06 10:00+00', 50, 'INR', 'YFINANCE', 'DELAYED'),
+  ('99999999-0000-0000-0000-000000000001', '2025-01-07 10:00+00', 51, 'INR', 'YFINANCE', 'DELAYED');
+
+SELECT must_fail(240, 'a retention window under a week',
+  $q$SELECT * FROM price_snapshot_retention(3)$q$, '22023');
+
+SELECT must_hold(241, 'uncovered ticks keep their partition, with the reason',
+  (SELECT NOT droppable AND reason LIKE '%INTERNAL:SYN-PD%'
+     FROM price_snapshot_retention() WHERE partition_name = 'price_snapshots_2025_01'));
+
+SELECT must_hold(242, 'the drop refuses it and the ticks survive',
+  (SELECT NOT dropped FROM drop_old_price_snapshot_partitions()
+    WHERE partition_name = 'price_snapshots_2025_01'));
+SELECT must_hold(243, '... both ticks still there',
+  (SELECT count(*) = 2 FROM price_snapshots_2025_01));
+
+SELECT must_hold(244, 'this month is never a candidate',
+  NOT EXISTS (SELECT 1 FROM price_snapshot_retention()
+               WHERE upper_bound > now() - interval '60 days'));
+
+-- The 6th's close and the 8th's (a day after the 7th's tick) cover both.
+INSERT INTO price_daily (instrument_id, trade_date, close, currency, source, staleness) VALUES
+  ('99999999-0000-0000-0000-000000000001', '2025-01-06', 50.5, 'INR', 'YFINANCE', 'EOD'),
+  ('99999999-0000-0000-0000-000000000001', '2025-01-08', 51.5, 'INR', 'YFINANCE', 'EOD');
+
+SELECT must_hold(245, 'covered, the partition is droppable',
+  (SELECT droppable FROM price_snapshot_retention()
+    WHERE partition_name = 'price_snapshots_2025_01'));
+SELECT must_hold(246, 'and the drop removes it',
+  (SELECT dropped FROM drop_old_price_snapshot_partitions()
+    WHERE partition_name = 'price_snapshots_2025_01'));
+SELECT must_hold(247, '... the table is gone',
+  to_regclass('price_snapshots_2025_01') IS NULL);
+
+-- A hand-typed price is the only record of it: never dropped.
+SELECT ensure_price_snapshot_partitions('2025-02-01', '2025-02-01');
+INSERT INTO price_snapshots (instrument_id, ts, price, currency, source, staleness) VALUES
+  ('99999999-0000-0000-0000-000000000001', '2025-02-10 10:00+00', 52, 'INR', 'MANUAL', 'MANUAL');
+INSERT INTO price_daily (instrument_id, trade_date, close, currency, source, staleness) VALUES
+  ('99999999-0000-0000-0000-000000000001', '2025-02-10', 52, 'INR', 'YFINANCE', 'EOD');
+SELECT must_hold(248, 'a partition with a MANUAL price is kept',
+  (SELECT NOT dropped AND reason LIKE 'holds hand-entered%'
+     FROM drop_old_price_snapshot_partitions()
+    WHERE partition_name = 'price_snapshots_2025_02'));
+
 \o
 -- =====================================================================
 -- RESULTS

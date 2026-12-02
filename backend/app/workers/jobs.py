@@ -163,6 +163,28 @@ async def maintain_partitions_job(sessions: Sessions | None = None) -> int:
     return created
 
 
+async def tick_retention_job(sessions: Sessions | None = None) -> int:
+    """Monthly: drop price_snapshots partitions past the retention window whose
+    ticks price_daily covers. A partition kept is reported with its reason."""
+    sessions = sessions or app_sessions()
+    days = get_settings().tick_retention_days
+    async with ingest_run("tick-retention", sessions.raw) as run:
+        async with sessions.raw() as session:
+            rows = (
+                await session.execute(
+                    text("""SELECT partition_name, dropped, reason
+                              FROM drop_old_price_snapshot_partitions(:days)"""),
+                    {"days": days},
+                )
+            ).mappings().all()
+        # rows_upserted counts partitions dropped for this job.
+        run.rows_upserted = sum(1 for row in rows if row["dropped"])
+        for row in rows:
+            if not row["dropped"]:
+                run.warn(f"kept {row['partition_name']}: {row['reason']}")
+    return run.rows_upserted
+
+
 async def rebuild_snapshots_from(
     sessions: Sessions, changed_from: date | None, run: IngestRun, through: date
 ) -> int:

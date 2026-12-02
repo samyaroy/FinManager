@@ -14,6 +14,7 @@ from app.workers.jobs import (
     generate_payments_job,
     maintain_partitions_job,
     snapshot_networth_job,
+    tick_retention_job,
 )
 
 # A job the machine slept through runs when it wakes, if within the hour;
@@ -78,6 +79,10 @@ def build_scheduler(bus: QuoteBus, timezone: str) -> AsyncIOScheduler:
     scheduler.add_job(
         maintain_partitions_job, "cron", day=1, hour=0, minute=30, id="maintain-partitions",
         next_run_time=now, **DAILY,
+    )
+    # After maintenance: drop old tick months that price_daily covers.
+    scheduler.add_job(
+        tick_retention_job, "cron", day=1, hour=1, minute=0, id="tick-retention", **DAILY
     )
     # The machine is often off: catch-up on startup is what keeps a closed
     # lid from becoming a permanent hole in the charts.
