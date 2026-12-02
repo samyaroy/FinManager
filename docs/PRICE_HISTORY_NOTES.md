@@ -86,3 +86,32 @@ constraint suite, and upgrade → downgrade base → upgrade.
 - `api/v1/history.py`: the §4.8 endpoints. `/v1/networth/trend` gains optional `from`/`to` only; its DTO is unchanged.
 - Frontend: new DTOs in `schema.d.ts` and fixtures for the new endpoints.
 - Tests: providers (recorded or synthetic fixtures; nothing copyrighted is committed), idempotency, catch-up, US DST dates, valuation by hand, rebuild == nightly, constraints, and partitions.
+
+## 5. As built, and what is still open
+
+All eight phases (0–7) are on `feat/daily-price-history`. Each commit was checked from a clean `git archive` of that commit.
+
+### Where the build differs from the plan in §4
+
+- **Providers sit beside their live counterparts** (`yfinance_provider.py`, `amfi_provider.py`, `coingecko_provider.py`, `fx_provider.py`, plus a new `ibja_provider.py`), not in one `providers/history.py`. `PriceProvider` is unchanged, and income still has no path into any provider.
+- **Migration 0012 (tick retention) was added for phase 7.** The rule for "covered": a partition is dropped only if it has no `MANUAL` price, and only if every provider tick has a `price_daily` close for its instrument within a day of the tick's UTC date. Partitions that hold hand-typed prices are therefore kept indefinitely, by design.
+- **The dashboard is computed live** (`live_totals`/`live_lines`). The snapshot now describes a completed day, and today is not one.
+- **A DELAYED row counts as a hole.** Otherwise IBJA's AM-only mark would never be replaced by the PM rate, because the next run would start the day after it. Re-asking costs nothing: IBJA serves one PDF whatever window is requested.
+- **A dry run writes nothing at all:** no run log, no provider health, no snapshots.
+- **Analytics** (`/v1/analytics/series`):
+  - Daily return r = (V − outflow) / (V_prev + inflow) − 1. Purchases count from the start of the day; sales and paid-out dividends count at its end.
+  - Drawdown is taken on the growth index, not the value.
+  - Volatility is annualised with √365, since the series has a point every calendar day.
+  - A date with no price has no return, and the next valued date spans it.
+  - The `total` scope means **priced holdings**. Balances are left out because their deposits and withdrawals are not recorded as flows. Hand-priced instruments are left out, with a warning.
+
+### Found on the way, not fixed (needs a decision)
+
+- **`account_snapshots_guard` silently cancels deletes.** `guard_snapshot_amendment()` (migration 004) is a BEFORE UPDATE OR DELETE trigger that returns `NEW`, which is NULL on DELETE. So every delete of an account snapshot, recent or allowed, is skipped with "0 rows" and no error; checked on a scratch database. The fix is `RETURN COALESCE(NEW, OLD)` in a new migration. It changes a shipped trigger, so it waits for approval. `price_daily`'s own guard returns `OLD` and is tested for this (910 #215).
+- **`ingest_runs` is not per user.** Its warnings name instrument UIDs across all users, and `/v1/ingest/runs` returns them to any signed-in user. That is harmless while there is one user; it needs a role check, or per-user filtering, before there are two.
+
+### Still open
+
+- **Always-on host (brief §6.4).** Catch-up makes a laptop workable, but closes for days the machine was off are fetched late, and CoinGecko's free tier only reaches back 365 days.
+- **`npm run gen:api`** still can't serve as the "no unexpected diff" check (§2 item 2). The new DTOs were added by hand; compare them with `/openapi.json` when the frontend switches to the API.
+- **Fixtures and seeds with real-looking data.** `db/tests/900_constraints.sql` and DATABASE.md §9 predate this work and describe real purchases. Everything added on this branch is synthetic.

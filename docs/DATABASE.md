@@ -228,7 +228,7 @@ RLS is enabled and **forced** on all 17 user-owned tables from day one. Single-u
 
 ## 9. Proof it works
 
-`schema/900_tests.sql` attempts 50 operations that should be impossible and one happy path. Run:
+`db/tests/900_constraints.sql` attempts 50 operations that should be impossible and one happy path; `db/tests/910_price_history.sql` adds 38 checks for §12. `make db-test` runs both. The original run of 900:
 
 ```bash
 psql -f schema/001_foundations.sql        # … through 007
@@ -262,7 +262,7 @@ Four unrelated rows across two BO IDs in the sheet. One position here, grouped b
 ## 10. Operational notes
 
 - **Migrations:** Alembic, one revision per file above. Never edit a shipped migration; add a new one.
-- **Partitions:** create next month's `price_snapshots` partition in a monthly job. A `DEFAULT` partition catches anything missed rather than erroring, but it should stay empty — alert if it isn't.
+- **Partitions:** `ensure_price_snapshot_partitions()` (migration 0008) keeps months to two ahead, run on startup and monthly by `maintain-partitions`, which warns if `DEFAULT` still holds rows. Old months go through `drop_old_price_snapshot_partitions()` (0012), see §12.
 - **`fx_convert()` raises rather than returning NULL** when no rate exists. A silently NULL conversion propagates into a net worth total as a missing lakh.
 - **Backups:** nightly `pg_dump`, encrypted, off-box. The encryption key must be backed up separately — lose it and every encrypted column is unrecoverable. Test a restore before you need one.
 - **`tax_parameters` holds every rate and threshold.** Nothing in application code may hardcode a tax number; when a Budget changes one, it changes here and historic years still compute correctly.
@@ -275,3 +275,19 @@ Four unrelated rows across two BO IDs in the sheet. One position here, grouped b
 - **Temporal tables / system versioning.** The audit log plus append-only ledger covers what you'd realistically need to answer. Full bitemporal modelling is a large complexity budget for a personal tracker.
 - **TimescaleDB.** Native declarative partitioning is enough at this scale. Revisit if `price_snapshots` passes tens of millions of rows.
 - **Storing computed portfolio values.** Every attempt to cache one is a chance for the summary and the detail to disagree again, which is the exact problem this replaces.
+
+---
+
+## 12. Daily price history (migrations 0008–0012)
+
+The brief is `docs/DAILY_PRICE_HISTORY.md`; the decisions are in `docs/PRICE_HISTORY_NOTES.md`.
+
+| Rev | Adds | Why it is shaped this way |
+|---|---|---|
+| 0008 | `ingest_runs`, `price_snapshot_partitions()`, `ensure_price_snapshot_partitions(from, through)` | A run log that cannot contradict itself: `status` is set iff `finished_at` is, a `FAILED` run carries an `error`, job names are kebab-case. Partition maintenance detaches `DEFAULT`, creates each missing month, moves that month's rows out of `DEFAULT`, and reattaches it, because Postgres refuses to create a partition whose range `DEFAULT` already holds rows for. With no arguments it never reaches past two months ahead: a far-future tick is likelier a unit error than a tick. |
+| 0009 | `price_daily (instrument_id, trade_date)` and `guard_price_daily_amendment` | One canonical close per instrument per trading day. CHECKs: close and adj_close positive, never after tomorrow, never `LIVE`, and `source = 'DERIVED'` iff `staleness = 'DERIVED'`, so an estimate cannot pass as a published close. The guard refuses UPDATE or DELETE of a close older than 7 days (23001) unless `app.allow_backdated_amend` is on; inserting an old row is fine, which is what backfill does. It returns `OLD` on DELETE, so an allowed delete really happens. |
+| 0010 | `price_source` value `'ECB'` | FX history comes from the ECB series (via Frankfurter), not RBI. `ALTER TYPE … ADD VALUE` runs in an autocommit block. |
+| 0011 | `instrument_category()`, `position_qty_at()`, `holding_value_daily(user, from, to)` | Value on any past date from the ledger: quantity (reversals excluded) × the last close on or before the date × that date's FX, with FIFO cost basis at each lot's own rate. A missing price or rate gives NULL and a flag, never 0. SECURITY INVOKER, so RLS applies. Nothing is stored. |
+| 0012 | `price_snapshot_retention(keep_days)`, `drop_old_price_snapshot_partitions(keep_days)` | Drops a tick month older than the window only if it has no `MANUAL` price (a hand-typed price exists nowhere else) and every provider tick has a `price_daily` close within a day of its UTC date. Anything else is kept, with the reason, for the monthly job to report. |
+
+`networth_snapshots` is now a complete daily series, materialised for date D from `holding_value_daily` and the latest balances and valuations on or before D. The nightly job and `rebuild_networth_snapshots` share one code path, and a test holds them equal.
