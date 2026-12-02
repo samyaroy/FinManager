@@ -179,29 +179,66 @@ async def test_jump_with_a_split_event_warns_and_never_touches_the_ledger(sessio
 
 
 async def test_old_rows_are_not_amended_without_the_flag(sessions):
+    """A re-fetch that overlaps a stored close older than seven days keeps it, and says so."""
     portfolio = await make_user(sessions)
     inst = await make_instrument(sessions, uid="INTERNAL:SYN-OLD", symbol="OLD.NS")
-    await trade(sessions, portfolio, "INTERNAL:SYN-OLD", date(2026, 11, 2), "1", "100")
-    old_day = date(2026, 10, 28)
+    peer = await make_instrument(sessions, uid="INTERNAL:SYN-PEER", symbol="PEER.NS")
+    for uid in ("INTERNAL:SYN-OLD", "INTERNAL:SYN-PEER"):
+        await trade(sessions, portfolio, uid, date(2026, 10, 27), "1", "100")
     async with sessions.raw() as session:
-        await session.execute(text(
-            "INSERT INTO price_daily(instrument_id, trade_date, close, currency, source, staleness)"
-            " VALUES (:i, :d, 99, 'INR', 'YFINANCE', 'EOD')"), {"i": inst, "d": old_day})
-    closes = nse_closes(date(2026, 10, 28), date(2026, 11, 13))  # says 100 on the 28th
+        for instrument, day, close in [
+            (inst, date(2026, 10, 27), "100"),
+            (inst, date(2026, 10, 29), "99"),   # the provider now says 100
+            (peer, date(2026, 10, 27), "50"),
+            (peer, date(2026, 10, 28), "50"),   # OLD.NS has a hole here
+            (peer, date(2026, 10, 29), "50"),
+        ]:
+            await session.execute(text(
+                "INSERT INTO price_daily(instrument_id, trade_date, close, currency, source,"
+                " staleness) VALUES (:i, :d, :c, 'INR', 'YFINANCE', 'EOD')"),
+                {"i": instrument, "d": day, "c": Decimal(close)})
+    yahoo = ScriptedHistory({
+        "OLD.NS": {d: Decimal("100") for d in weekdays(date(2026, 10, 22), date(2026, 11, 13))},
+        "PEER.NS": {d: Decimal("50") for d in weekdays(date(2026, 10, 22), date(2026, 11, 13))},
+    })
 
-    await catch_up_market(
-        "IN", sessions, sources(yahoo=ScriptedHistory({"OLD.NS": closes})),
-        now=at_ist(date(2026, 11, 13), 19), start=old_day,
-    )
+    await catch_up_market("IN", sessions, sources(yahoo=yahoo), now=at_ist(date(2026, 11, 13), 19))
 
+    assert (("OLD.NS",), date(2026, 10, 28), date(2026, 11, 13)) in yahoo.calls  # from the hole
     async with sessions.raw() as session:
         kept = (await session.execute(text(
-            "SELECT close FROM price_daily WHERE instrument_id=:i AND trade_date=:d"),
-            {"i": inst, "d": old_day})).scalar_one()
-    assert old_day < date.today() - timedelta(days=7)
-    assert kept == Decimal("99")  # protected: older than seven days, no --allow-amend
-    async with sessions.raw() as session:
+            "SELECT close FROM price_daily WHERE instrument_id=:i AND trade_date='2026-10-29'"),
+            {"i": inst})).scalar_one()
+        filled = (await session.execute(text(
+            "SELECT close FROM price_daily WHERE instrument_id=:i AND trade_date='2026-10-28'"),
+            {"i": inst})).scalar_one()
         warnings = (await session.execute(text(
             "SELECT warnings FROM ingest_runs WHERE job='eod-in' "
             "ORDER BY started_at DESC LIMIT 1"))).scalar_one()
+    assert filled == Decimal("100")  # inserting an old row is backfill, and allowed
+    assert kept == Decimal("99")  # amending one is not, without --allow-amend
     assert any("--allow-amend" in w for w in warnings)
+
+
+async def test_allow_amend_replaces_an_old_close(sessions):
+    portfolio = await make_user(sessions)
+    inst = await make_instrument(sessions, uid="INTERNAL:SYN-AMEND", symbol="AMEND.NS")
+    await trade(sessions, portfolio, "INTERNAL:SYN-AMEND", date(2026, 10, 27), "1", "100")
+    async with sessions.raw() as session:
+        await session.execute(text(
+            "INSERT INTO price_daily(instrument_id, trade_date, close, currency, source, staleness)"
+            " VALUES (:i, '2026-10-29', 99, 'INR', 'YFINANCE', 'EOD')"), {"i": inst})
+    yahoo = ScriptedHistory(
+        {"AMEND.NS": {d: Decimal("100") for d in weekdays(date(2026, 10, 22), date(2026, 11, 13))}}
+    )
+
+    await catch_up_market(
+        "IN", sessions, sources(yahoo=yahoo), now=at_ist(date(2026, 11, 13), 19),
+        start=date(2026, 10, 22), allow_amend=True,
+    )
+
+    async with sessions.raw() as session:
+        amended = (await session.execute(text(
+            "SELECT close FROM price_daily WHERE instrument_id=:i AND trade_date='2026-10-29'"),
+            {"i": inst})).scalar_one()
+    assert amended == Decimal("100")
