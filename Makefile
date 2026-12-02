@@ -28,11 +28,12 @@ db-reset:  ## drop, recreate and migrate — destroys all local data
 	$(PSQL)/postgres -c "CREATE DATABASE supermoney OWNER supermoney"
 	$(MAKE) db-migrate
 
-db-test:  ## migrate a scratch database and run the 50 constraint tests
+db-test:  ## migrate a scratch database and run the 79 constraint tests (900 + 910)
 	$(PSQL)/postgres -c "DROP DATABASE IF EXISTS supermoney_test WITH (FORCE)"
 	$(PSQL)/postgres -c "CREATE DATABASE supermoney_test OWNER supermoney"
 	cd backend && DATABASE_URL="postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney_test" alembic upgrade head
 	$(PSQL)/supermoney_test -v ON_ERROR_STOP=1 -f backend/db/tests/900_constraints.sql
+	$(PSQL)/supermoney_test -v ON_ERROR_STOP=1 -f backend/db/tests/910_price_history.sql
 
 db-shell:  ## open a psql session
 	$(PSQL)/supermoney
@@ -43,8 +44,8 @@ db-app-role:  ## provision the least-privileged local API role and grants
 backend-dev:  ## run FastAPI on :8000
 	cd backend && uvicorn app.main:app --reload --port 8000
 
-backend-test:  ## run backend unit tests
-	cd backend && pytest
+backend-test:  ## run backend tests; DB integration tests need a running Postgres (make db-up)
+	cd backend && TEST_DATABASE_ADMIN_URL="$${TEST_DATABASE_ADMIN_URL:-postgresql+psycopg://supermoney:localdev@localhost:5432/postgres}" pytest
 
 seed-demo:  ## seed the migrated database with deterministic demo data
 	cd backend && python -m app.scripts.seed --demo
