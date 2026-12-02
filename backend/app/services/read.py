@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import calendar as month_calendar
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -58,6 +58,7 @@ from app.services.common import (
     money_of,
     percentage,
 )
+from app.services.snapshots import live_lines, live_totals
 
 
 async def rows(session: AsyncSession, sql: str, params: dict[str, Any] | None = None):
@@ -159,36 +160,33 @@ async def holdings(session: AsyncSession) -> list[HoldingDTO]:
 
 
 async def networth(session: AsyncSession) -> NetWorthDTO:
-    result = await session.execute(
-        text(
-            """
-            SELECT n.as_of, n.investable, n.physical, n.protection, n.liabilities,
-                   n.total, trim(n.currency::text) AS currency,
-                   COALESCE((SELECT SUM(cost_basis) FROM networth_snapshot_lines l
-                              WHERE l.user_id=n.user_id AND l.as_of=n.as_of), 0) AS invested,
-                   (SELECT target_amount FROM goals g WHERE g.user_id=n.user_id
-                     AND NOT g.is_achieved ORDER BY g.target_date NULLS LAST LIMIT 1) AS target
-              FROM networth_snapshots n ORDER BY n.as_of DESC LIMIT 1
-            """
+    """The live headline: tax_lots × latest_prices now, never a stored snapshot.
+
+    networth_snapshots holds completed days only (yesterday is materialised at
+    08:30 IST, once every market has closed), so the dashboard computes the
+    figure for "now" itself, exactly as the 23:55 job used to.
+    """
+    totals = await live_totals(session)
+    lines = await live_lines(session)
+    target = (
+        await session.execute(
+            text(
+                """SELECT target_amount FROM goals WHERE NOT is_achieved
+                    ORDER BY target_date NULLS LAST LIMIT 1"""
+            )
         )
-    )
-    item = result.mappings().one_or_none()
-    if item is None:
-        return NetWorthDTO(
-            investable=money_of(0),
-            total_including_assets=money_of(0),
-            have=money_of(0),
-            owe=money_of(0),
-            invested=money_of(0),
-            day_change=money_of(0),
-            day_change_pct=0,
-            all_time_change=money_of(0),
-            all_time_change_pct=0,
-            xirr_pct=None,
-            target=money_of(0),
-            projected_target_date=None,
-            as_of=iso_now(),
-        )
+    ).scalar_one_or_none()
+    item = {
+        "as_of": date.today(),
+        "currency": "INR",
+        "investable": totals["investable"],
+        "physical": totals["physical"],
+        "protection": totals["protection"],
+        "liabilities": totals["liabilities"],
+        "total": totals["total"],
+        "invested": sum((decimal(line["cost_basis"]) for line in lines), ZERO),
+        "target": target,
+    }
     currency = item["currency"]
     invested = decimal(item["invested"])
     investable = decimal(item["investable"])
@@ -221,37 +219,45 @@ async def networth(session: AsyncSession) -> NetWorthDTO:
         xirr_pct=float(return_xirr * Decimal(100)) if return_xirr is not None else None,
         target=money_of(item["target"], currency),
         projected_target_date=None,
-        as_of=datetime.combine(item["as_of"], datetime.min.time(), tzinfo=UTC),
+        as_of=iso_now(),
     )
 
 
-async def trend(session: AsyncSession) -> list[TrendPointDTO]:
+async def trend(
+    session: AsyncSession, first: date | None = None, last: date | None = None
+) -> list[TrendPointDTO]:
     return [
         TrendPointDTO(date=r["as_of"], value=money_of(r["total"], r["currency"]))
         for r in await rows(
             session,
-            "SELECT as_of, total, trim(currency::text) AS currency FROM networth_snapshots ORDER BY as_of",
+            """SELECT as_of, total, trim(currency::text) AS currency FROM networth_snapshots
+                WHERE (CAST(:first AS date) IS NULL OR as_of >= :first)
+                  AND (CAST(:last AS date) IS NULL OR as_of <= :last)
+                ORDER BY as_of""",
+            {"first": first, "last": last},
         )
     ]
 
 
 async def allocation(session: AsyncSession) -> list[AllocationEntryDTO]:
-    data = await rows(
-        session,
-        """
-        WITH latest AS (
-          SELECT MAX(as_of) AS as_of FROM networth_snapshot_lines
+    """Allocation now, from the same live lines as the headline."""
+    targets = {
+        row["category"]: row["target_pct"]
+        for row in await rows(
+            session,
+            """SELECT category::text AS category, target_pct FROM target_allocations
+                WHERE valid @> CURRENT_DATE""",
         )
-        SELECT l.category::text AS category,l.value,l.cost_basis AS invested,
-               t.target_pct
-          FROM networth_snapshot_lines l
-          JOIN latest d ON d.as_of=l.as_of
-          LEFT JOIN target_allocations t
-            ON t.user_id=l.user_id AND t.category=l.category
-           AND t.valid @> CURRENT_DATE
-         ORDER BY l.category
-        """,
-    )
+    }
+    data = [
+        {
+            "category": line["category"],
+            "value": line["value"],
+            "invested": line["cost_basis"],
+            "target_pct": targets.get(line["category"]),
+        }
+        for line in await live_lines(session)
+    ]
     result: list[AllocationEntryDTO] = []
     for item in data:
         key, label = CATEGORY_LABELS[item["category"]]
@@ -1044,6 +1050,7 @@ async def provider_health(session: AsyncSession) -> list[ProviderHealthDTO]:
         "AMFI": "EOD",
         "MANUAL": "MANUAL",
         "RBI": "EOD",
+        "ECB": "EOD",
         "IBJA": "EOD",
         "BROKER": "DELAYED",
         "DERIVED": "DERIVED",
@@ -1053,6 +1060,7 @@ async def provider_health(session: AsyncSession) -> list[ProviderHealthDTO]:
         "COINGECKO": "CoinGecko",
         "AMFI": "AMFI",
         "RBI": "FX reference rates",
+        "ECB": "FX reference rates (ECB)",
         "IBJA": "IBJA gold",
         "BROKER": "Broker feed",
         "MANUAL": "Manual prices",

@@ -10,11 +10,11 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.deps import CurrentUser
 from app.core.security import hash_password
-from app.db.session import raw_session, session_scope
+from app.db.session import app_sessions, raw_session, session_scope
 from app.schemas.api import LogIncomeInput, NewTransactionInput
 from app.services.ledger import post_transaction
 from app.services.schedules import generate_schedule_payments, post_due_schedule_payments
-from app.services.snapshots import refresh_networth_snapshot
+from app.services.snapshots import rebuild_networth_snapshots, series_start
 from app.services.writes import log_income
 
 
@@ -446,13 +446,16 @@ async def seed_demo() -> None:
                     ),
                     source_ref=ref,
                 )
+        # One demo rate at the start of the demo history and one today, so
+        # every rebuilt date has a rate on or before it (fx_rate_at carries back).
         for base, rate in [("USD", Decimal("88.42")), ("AED", Decimal("24.07"))]:
-            await session.execute(
-                text(
-                    "INSERT INTO fx_rates(base,quote,as_of,rate,source) VALUES(:base,'INR',CURRENT_DATE,:rate,'demo') ON CONFLICT DO NOTHING"
-                ),
-                {"base": base, "rate": rate},
-            )
+            for as_of in (date(2024, 1, 1), date.today()):
+                await session.execute(
+                    text(
+                        "INSERT INTO fx_rates(base,quote,as_of,rate,source) VALUES(:base,'INR',:as_of,:rate,'demo') ON CONFLICT DO NOTHING"
+                    ),
+                    {"base": base, "rate": rate, "as_of": as_of},
+                )
         prices = [
             ("lt", Decimal("3650"), "INR", "YFINANCE", "DELAYED"),
             ("nvda", Decimal("180"), "USD", "YFINANCE", "DELAYED"),
@@ -460,6 +463,14 @@ async def seed_demo() -> None:
             ("emaar", Decimal("7.28"), "AED", "MANUAL", "MANUAL"),
         ]
         for key, price, currency, source, freshness in prices:
+            if source != "MANUAL":
+                # A demo close for yesterday, so the rebuilt series has one.
+                await session.execute(
+                    text(
+                        """INSERT INTO price_daily(instrument_id,trade_date,close,currency,source,staleness) VALUES(:id,CURRENT_DATE-1,:price,:currency,CAST(:source AS price_source),'EOD') ON CONFLICT DO NOTHING"""
+                    ),
+                    {"id": instrument_ids[key], "price": price, "currency": currency, "source": source},
+                )
             await session.execute(
                 text(
                     """INSERT INTO price_snapshots(instrument_id,ts,price,currency,source,staleness) VALUES(:id,date_trunc('second',now()),:price,:currency,CAST(:source AS price_source),CAST(:freshness AS freshness)) ON CONFLICT DO NOTHING"""
@@ -589,7 +600,15 @@ async def seed_demo() -> None:
                 "target_date": date.today() + timedelta(days=365 * 5),
             },
         )
-        await refresh_networth_snapshot(session, user_id)
+    # The trend is a series of completed days: rebuild it through the same
+    # path the 08:30 job uses. Days before a demo close are valued at cost.
+    async with session_scope(user_id) as session:
+        start = await series_start(session, user_id)
+    if start is not None:
+        rebuilt = await rebuild_networth_snapshots(
+            app_sessions(), user_id, start, date.today() - timedelta(days=1)
+        )
+        print(f"Rebuilt {len(rebuilt.written)} net-worth snapshot(s)")
     print(f"Seeded {settings.demo_user_email}; password: demo-change-me")
 
 

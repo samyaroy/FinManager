@@ -48,9 +48,9 @@ from app.schemas.api import (
 from app.services import read
 from app.services.imports import import_csv
 from app.services.ledger import post_transaction, reverse_transaction
-from app.services.snapshots import refresh_networth_snapshot
 from app.services.stream import QuoteBus, sse_quote
 from app.services.writes import create_savings_account, log_income, record_balances
+from app.workers.scheduler import request_catch_up
 
 router = APIRouter()
 
@@ -175,7 +175,7 @@ async def create_transaction(
     session: AsyncSession = Depends(get_session),
 ):
     transaction_id = await post_transaction(session, user, payload)
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return {"id": str(transaction_id)}
 
 
@@ -188,7 +188,7 @@ async def reverse_posted_transaction(
     session: AsyncSession = Depends(get_session),
 ):
     reversal_id = await reverse_transaction(session, user, transaction_id)
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return {"id": str(reversal_id)}
 
 

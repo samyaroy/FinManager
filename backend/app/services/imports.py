@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser
 from app.schemas.api import ImportResultDTO, NewTransactionInput
 from app.services.ledger import post_transaction
-from app.services.snapshots import refresh_networth_snapshot
+from app.workers.scheduler import request_catch_up
 
 MAPPERS = {
     "zerodha": (
@@ -175,7 +175,7 @@ async def import_csv(
         {"written": written, "skipped": skipped, "id": batch_id},
     )
     if written:
-        await refresh_networth_snapshot(session, user.id)
+        request_catch_up()
     return ImportResultDTO(
         batch_id=batch_id, rows_seen=len(source_rows), rows_written=written, rows_skipped=skipped
     )
