@@ -85,6 +85,99 @@ export type NetWorthDTO = {
 
 export type TrendPointDTO = { date: string; value: MoneyDTO };
 
+// ------------------------------------------------- price history & analytics
+//
+// DAILY_PRICE_HISTORY.md §4.8. Everything here is derived on request from the
+// ledger and the daily closes; nothing is stored. Ratios are decimal-fraction
+// strings ("0.0123" is 1.23 %), never numbers.
+
+/** One stored close. Trading days only: no weekend rows, nothing forward-filled. */
+export type DailyPriceDTO = {
+  date: string;
+  close: string;
+  adjClose: string | null;
+  currency: Currency;
+  /** The provider, e.g. "YFINANCE", "AMFI", "COINGECKO", "IBJA", "DERIVED". */
+  source: string;
+  staleness: SourceKind;
+};
+
+/** A holding on one calendar date: quantity × the last close on or before it × FX. */
+export type HoldingValuePointDTO = {
+  date: string;
+  quantity: string;
+  close: string | null;
+  /** The trade date of the close used; earlier than `date` on weekends and holidays. */
+  closeDate: string | null;
+  currency: Currency;
+  staleness: SourceKind | null;
+  fxRate: string | null;
+  /** Null when there is no price or rate: never shown as zero. */
+  valueInr: string | null;
+  costBasisInr: string | null;
+  missingPrice: boolean;
+  missingFx: boolean;
+  /** The close used is more than five days older than `date`. */
+  stalePrice: boolean;
+};
+
+export type CategoryValueDTO = { key: string; label: string; value: MoneyDTO };
+
+export type CategoryTrendPointDTO = {
+  date: string;
+  total: MoneyDTO;
+  categories: CategoryValueDTO[];
+};
+
+export type AnalyticsScope = "total" | "category" | "instrument";
+
+export type AnalyticsPointDTO = {
+  date: string;
+  /** Null on a date some holding in scope has no price for. */
+  value: MoneyDTO | null;
+  /** Money moved in (+, purchases) or out (−, sales and dividends paid out). */
+  netFlow: MoneyDTO;
+  dailyReturn: string | null;
+  /** Growth of 1 since the start of the range; TWRR to date is growth − 1. */
+  growth: string | null;
+  drawdown: string | null;
+  volatility30d: string | null;
+  volatility90d: string | null;
+};
+
+export type AnalyticsSeriesDTO = {
+  scope: AnalyticsScope;
+  /** The category key or instrument uid; null for "total". */
+  key: string | null;
+  startDate: string;
+  endDate: string;
+  twrr: string | null;
+  maxDrawdown: string | null;
+  /** The latest annualised figures. */
+  volatility30d: string | null;
+  volatility90d: string | null;
+  /** 365: the series has a point every calendar day. */
+  daysPerYear: number;
+  points: AnalyticsPointDTO[];
+  warnings: string[];
+};
+
+export type IngestRunDTO = {
+  id: string;
+  /** e.g. "eod-in", "eod-us", "fx-daily", "snapshot-networth", "catch-up". */
+  job: string;
+  startedAt: string;
+  finishedAt: string | null;
+  /** Null while the run is still going. */
+  status: "OK" | "PARTIAL" | "FAILED" | null;
+  firstDate: string | null;
+  lastDate: string | null;
+  rowsUpserted: number;
+  symbolsMissing: string[];
+  warnings: string[];
+  error: string | null;
+};
+
 export type AllocationEntryDTO = {
   key: string;
   label: string;

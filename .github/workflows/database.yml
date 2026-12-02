@@ -51,11 +51,12 @@ jobs:
           if [ "$left" != "0" ]; then echo "downgrade left $left relations behind"; exit 1; fi
           alembic upgrade head
 
-      - name: Constraint suite — 50 operations that must be refused
+      - name: Constraint suite — 900 constraints and 910 price history
         run: |
           psql "postgresql://supermoney:localdev@localhost:5432/postgres" -c "CREATE DATABASE supermoney_test OWNER supermoney"
           cd backend && DATABASE_URL=postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney_test alembic upgrade head && cd ..
           psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -v ON_ERROR_STOP=1 -q -f backend/db/tests/900_constraints.sql
+          psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -v ON_ERROR_STOP=1 -q -f backend/db/tests/910_price_history.sql
           failed=$(psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -t -A -c \
             "SELECT count(*) FROM _t WHERE NOT pass;")
           echo "constraint tests failing: $failed"
@@ -63,3 +64,9 @@ jobs:
             psql "postgresql://supermoney:localdev@localhost:5432/supermoney_test" -c "SELECT n, name, got FROM _t WHERE NOT pass ORDER BY n;"
             exit 1
           fi
+
+      - name: Backend tests — unit and database integration, no network
+        working-directory: backend
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://supermoney:localdev@localhost:5432/postgres
+        run: pytest -q

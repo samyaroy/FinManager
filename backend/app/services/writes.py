@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser
 from app.schemas.api import LogIncomeInput, NewSavingsAccountInput, RecordBalancesInput
-from app.services.snapshots import refresh_networth_snapshot
+from app.workers.scheduler import request_catch_up
 
 
 async def create_savings_account(
@@ -73,7 +73,7 @@ async def create_savings_account(
             "balance": payload.opening_balance,
         },
     )
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return account_id
 
 
@@ -92,7 +92,7 @@ async def record_balances(
             """),
             {"account_id": item.account_id, "amount": item.amount},
         )
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return len(payload.balances)
 
 

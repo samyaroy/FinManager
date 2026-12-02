@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # ECB publishes no AED rate. The dirham has been pegged to the dollar at
     # 3.6725 since 1997, so AED→INR is derived as USD→INR ÷ this peg.
     aed_usd_peg: Decimal = Decimal("3.6725")
+    # Intraday ticks older than this are dropped, a month at a time, once
+    # price_daily covers them (migration 012). At least 7.
+    tick_retention_days: int = 60
     scheduler_enabled: bool = False
 
     demo_auth_bypass: bool = False

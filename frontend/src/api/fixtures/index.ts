@@ -35,6 +35,13 @@ import {
   SPLIT_POSITIONS,
   TRANSACTIONS,
 } from "./portfolio";
+import {
+  ANALYTICS_SERIES,
+  CATEGORY_TREND,
+  HOLDING_VALUES,
+  INGEST_RUNS,
+  INSTRUMENT_PRICES,
+} from "./history";
 import { BALANCE_HISTORY, NET_WORTH_TREND } from "./series";
 import { m } from "./helpers";
 import { currentFinancialYear } from "@/domain/financialYear";
@@ -234,6 +241,11 @@ const INCOME_SUMMARY: IncomeSummaryDTO = {
 export const FIXTURES: Record<string, unknown> = {
   "/v1/networth": NET_WORTH,
   "/v1/networth/trend": NET_WORTH_TREND,
+  "/v1/networth/trend/categories": CATEGORY_TREND,
+  "/v1/analytics/series": ANALYTICS_SERIES,
+  "/v1/ingest/runs": INGEST_RUNS,
+  ...INSTRUMENT_PRICES,
+  ...HOLDING_VALUES,
   "/v1/networth/allocation": ALLOCATION,
   "/v1/networth/attention": ATTENTION,
   "/v1/providers/health": PROVIDER_HEALTH,

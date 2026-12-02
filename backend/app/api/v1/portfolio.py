@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,9 +49,9 @@ from app.schemas.api import (
 from app.services import read
 from app.services.imports import import_csv
 from app.services.ledger import post_transaction, reverse_transaction
-from app.services.snapshots import refresh_networth_snapshot
 from app.services.stream import QuoteBus, sse_quote
 from app.services.writes import create_savings_account, log_income, record_balances
+from app.workers.scheduler import request_catch_up
 
 router = APIRouter()
 
@@ -61,8 +62,15 @@ async def get_networth(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/networth/trend", response_model=list[TrendPointDTO], tags=["net worth"])
-async def get_trend(session: AsyncSession = Depends(get_session)):
-    return await read.trend(session)
+async def get_trend(
+    first: date | None = Query(None, alias="from", description="First date, inclusive"),
+    last: date | None = Query(None, alias="to", description="Last date, inclusive"),
+    session: AsyncSession = Depends(get_session),
+):
+    """The daily net-worth series, one point per completed day."""
+    if first and last and last < first:
+        raise HTTPException(status_code=422, detail="`to` is before `from`")
+    return await read.trend(session, first, last)
 
 
 @router.get("/networth/allocation", response_model=list[AllocationEntryDTO], tags=["net worth"])
@@ -175,7 +183,7 @@ async def create_transaction(
     session: AsyncSession = Depends(get_session),
 ):
     transaction_id = await post_transaction(session, user, payload)
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return {"id": str(transaction_id)}
 
 
@@ -188,7 +196,7 @@ async def reverse_posted_transaction(
     session: AsyncSession = Depends(get_session),
 ):
     reversal_id = await reverse_transaction(session, user, transaction_id)
-    await refresh_networth_snapshot(session, user.id)
+    request_catch_up()
     return {"id": str(reversal_id)}
 
 

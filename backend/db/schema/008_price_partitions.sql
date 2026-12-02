@@ -79,8 +79,12 @@ $$;
 -- month's rows out of the detached DEFAULT into it, reattach DEFAULT.
 -- Concurrent tick inserts wait on the locks rather than failing.
 --
--- With no arguments it covers every month DEFAULT holds rows for, through
--- two months past the current one: what the monthly job and startup call.
+-- With no arguments it covers from the earliest month DEFAULT holds rows
+-- for (or the current month) through two months past the current one: what
+-- the monthly job and startup call. A row dated further ahead stays in
+-- DEFAULT, where maintain-partitions reports it: a timestamp that far out is
+-- likelier a provider's unit error than a tick, and must not create a
+-- partition for every month up to it. Name the month to move such a row.
 -- Returns the number of partitions created.
 -- ---------------------------------------------------------------------
 
