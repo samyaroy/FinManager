@@ -4,7 +4,7 @@
 DB_URL ?= postgresql+psycopg://supermoney:localdev@localhost:5432/supermoney
 PSQL   ?= psql postgresql://supermoney:localdev@localhost:5432
 
-.PHONY: help db-up db-down db-migrate db-downgrade db-reset db-test db-shell db-app-role backend-dev backend-test seed-demo seed-demo-docker api-up api-down frontend-dev frontend-test
+.PHONY: help db-up db-down db-migrate db-downgrade db-reset db-test db-shell db-app-role backend-dev backend-test seed-demo seed-demo-docker backfill api-up api-down frontend-dev frontend-test
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -51,6 +51,9 @@ seed-demo:  ## seed the migrated database with deterministic demo data
 
 seed-demo-docker:  ## seed demo data using the API image
 	docker compose run --rm api python -m app.scripts.seed --demo
+
+backfill:  ## backfill daily closes and FX, rebuild snapshots; e.g. ARGS="--from 2020-01-01 --dry-run"
+	cd backend && python -m app.scripts.backfill $(ARGS)
 
 api-up: db-up  ## build, migrate, and start Postgres, Redis, and FastAPI
 	docker compose build api

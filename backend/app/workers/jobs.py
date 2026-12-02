@@ -34,7 +34,7 @@ USER_AGENT = {"User-Agent": "SuperMoney/1.0"}
 CATCH_UP_ORDER: tuple[Market, ...] = ("IN", "US", "MF", "CRYPTO", "SGB")
 
 
-def _client(timeout: float = 30) -> httpx.AsyncClient:
+def http_client(timeout: float = 30) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, headers=USER_AGENT, follow_redirects=True)
 
 
@@ -64,7 +64,7 @@ async def fetch_prices(bus: QuoteBus) -> int:
     # skipped with `continue` and forgotten. Ticks run every minute, so the
     # run is logged only when something was missing or failed.
     misses = IngestRun("fetch-prices")
-    async with _client(20) as client:
+    async with http_client(20) as client:
         for provider_name, provider_class in PROVIDER_CLASSES.items():
             selected = [
                 row
@@ -197,7 +197,7 @@ async def eod_market_job(market: Market, sessions: Sessions | None = None) -> in
     any already-materialised date the new closes change."""
     settings = get_settings()
     sessions = sessions or app_sessions()
-    async with _client() as client:
+    async with http_client() as client:
         result = await catch_up_market(
             market, sessions, HistorySources.live(client, settings.coingecko_demo_key)
         )
@@ -214,7 +214,7 @@ async def eod_market_job(market: Market, sessions: Sessions | None = None) -> in
 async def fx_daily_job(sessions: Sessions | None = None) -> int:
     settings = get_settings()
     sessions = sessions or app_sessions()
-    async with _client() as client:
+    async with http_client() as client:
         result = await catch_up_fx(
             sessions,
             HistorySources.live(client, settings.coingecko_demo_key),
@@ -247,7 +247,7 @@ async def catch_up_job(sessions: Sessions | None = None) -> int:
         async with sessions.raw() as session:
             await ensure_partitions(session)
         changed: list[date] = []
-        async with _client() as client:
+        async with http_client() as client:
             sources = HistorySources.live(client, settings.coingecko_demo_key)
             try:
                 fx = await catch_up_fx(sessions, sources, aed_peg=settings.aed_usd_peg)

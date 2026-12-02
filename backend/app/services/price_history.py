@@ -476,6 +476,9 @@ class CatchUpResult:
     earliest_changed: date | None = None
     instruments: int = 0
     requested: list[tuple[str, date, date]] = field(default_factory=list)
+    # The run as logged (or, for a dry run, as it would have been): its
+    # warnings and missing symbols, for the CLI to print.
+    run: IngestRun | None = None
 
     def absorb(self, stored: StoreResult) -> None:
         self.rows_written += stored.written
@@ -510,7 +513,8 @@ async def catch_up_market(
     today = now.astimezone(UTC).date()
     result = CatchUpResult(market)
     async with _market_locks[market]:
-        async with ingest_run(MARKET_JOBS[market], sessions.raw) as run:
+        async with ingest_run(MARKET_JOBS[market], sessions.raw, dry_run=dry_run) as run:
+            result.run = run
             held = await held_instruments(sessions, [market], uids)
             result.instruments = len(held)
             if not held:
@@ -546,7 +550,10 @@ async def catch_up_market(
             try:
                 histories = await fetch(sources, sessions, plan, run, now)
             except Exception as exc:
-                await record_health(sessions, MARKET_PROVIDER[market], f"{type(exc).__name__}: {exc}")
+                if not dry_run:
+                    await record_health(
+                        sessions, MARKET_PROVIDER[market], f"{type(exc).__name__}: {exc}"
+                    )
                 raise
             failed_everything = True
             for window, items in sorted(plan.items()):
@@ -589,7 +596,8 @@ async def catch_up_market(
             error = None
             if failed_everything and run.symbols_missing:
                 error = "; ".join(sorted(run.warnings))[:500] or "no data returned"
-            await record_health(sessions, MARKET_PROVIDER[market], error)
+            if not dry_run:
+                await record_health(sessions, MARKET_PROVIDER[market], error)
             await _market_quality(sessions, market, held, last_final, run)
             del run.warnings[MAX_WARNINGS:]
     return result
@@ -763,6 +771,35 @@ _FETCHERS = {
 class FxResult:
     rows_written: int = 0
     earliest_changed: date | None = None
+    run: IngestRun | None = None
+
+
+async def _fx_rows_that_would_change(sessions: Sessions, params: list[dict]) -> int:
+    """What the FX upsert would write: new dates, and this job's own rows
+    whose rate differs. A rate entered by hand is never counted."""
+    async with sessions.raw() as session:
+        stored = {
+            (row["base"], row["as_of"]): (row["rate"], row["source"])
+            for row in (
+                await session.execute(
+                    text("""
+                        SELECT trim(base::text) AS base, as_of, rate, source FROM fx_rates
+                         WHERE quote = 'INR' AND base IN ('USD', 'AED')
+                           AND as_of BETWEEN :first AND :last
+                    """),
+                    {
+                        "first": min(r["as_of"] for r in params),
+                        "last": max(r["as_of"] for r in params),
+                    },
+                )
+            ).mappings()
+        }
+    count = 0
+    for row in params:
+        old = stored.get((row["base"], row["as_of"]))
+        if old is None or (old[1] == row["source"] and old[0] != row["rate"]):
+            count += 1
+    return count
 
 
 async def fx_needed_from(sessions: Sessions) -> date | None:
@@ -807,7 +844,8 @@ async def catch_up_fx(
     now = now or datetime.now(UTC)
     outcome = FxResult()
     async with _market_locks["FX"]:
-        async with ingest_run(FX_JOB, sessions.raw) as run:
+        async with ingest_run(FX_JOB, sessions.raw, dry_run=dry_run) as run:
+            outcome.run = run
             need_from = start or await fx_needed_from(sessions)
             last = end or now.astimezone(UTC).date()
             if need_from is None:
@@ -836,7 +874,8 @@ async def catch_up_fx(
                     fetched = await sources.fx.get_rates(["USD"], *window)
                     rates.update(fetched.get("USD", {}))
             except Exception as exc:
-                await record_health(sessions, "ECB", f"{type(exc).__name__}: {exc}")
+                if not dry_run:
+                    await record_health(sessions, "ECB", f"{type(exc).__name__}: {exc}")
                 raise
             if not rates:
                 run.symbols_missing.add("USD")
@@ -873,6 +912,9 @@ async def catch_up_fx(
                             outcome.rows_written += 1
                             if outcome.earliest_changed is None or changed < outcome.earliest_changed:
                                 outcome.earliest_changed = changed
+            if params and dry_run:
+                outcome.rows_written = await _fx_rows_that_would_change(sessions, params)
             run.rows_upserted = outcome.rows_written
-            await record_health(sessions, "ECB", None if rates else "no rates returned")
+            if not dry_run:
+                await record_health(sessions, "ECB", None if rates else "no rates returned")
     return outcome

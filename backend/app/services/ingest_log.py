@@ -60,9 +60,17 @@ _FINISH = text("""
 
 
 @asynccontextmanager
-async def ingest_run(job: str, sessions: SessionFactory) -> AsyncIterator[IngestRun]:
-    """Log one run. An exception marks it FAILED and propagates."""
+async def ingest_run(
+    job: str, sessions: SessionFactory, *, dry_run: bool = False
+) -> AsyncIterator[IngestRun]:
+    """Log one run. An exception marks it FAILED and propagates.
+
+    A dry run collects the same warnings and counts but writes no row.
+    """
     run = IngestRun(job)
+    if dry_run:
+        yield run
+        return
     async with sessions() as session:
         run.id = (
             await session.execute(
